@@ -18,7 +18,9 @@
  * read by a radiologist (CC-DOCP not 00 or 02), not one of the exams xxx003c codes by its own
  * rules, no accident date, and not carrying a quality measure (by CPT, age and payer, as
  * mea003 flags them: those stay with the coder for the measure questions). The coder's codes
- * are CC-DIAG, CC-DX2, CC-DX3 and CC-DX4.
+ * are CC-DIAG, CC-DX2, CC-DX3 and CC-DX4. A charge that shares its visit, date of service and
+ * CPT with another charcur record is taken and counted as left to a coder, unread, as the
+ * load leaves it: its report cannot be told from the other's without an accession.
  *   --from, --to   dates of service to take, inclusive
  *   --sample N     N of the selected charges at random (--seed picks which)
  *   --limit N      only the first N charges after the selection
@@ -114,6 +116,7 @@ function dxrCharges(string $path, array $guarantors, string $from, string $to): 
         dxFail("cannot read $path");
     }
     $charges = [];
+    $sameExam = [];
     $left = [
         'records' => 0, 'in the dates' => 0, 'not read (docp 00 or 02)' => 0, 'an exam xxx003c codes by rule' => 0,
         'accident date' => 0, 'no garfile record' => 0, 'carried a quality measure' => 0, 'no visit number' => 0,
@@ -126,6 +129,8 @@ function dxrCharges(string $path, array $guarantors, string $from, string $to): 
             continue;
         }
         $left['in the dates']++;
+        $exam = rriExamKey($c['visit'], $c['dos'], $c['cpt']);
+        $sameExam[$exam] = ($sameExam[$exam] ?? 0) + 1;
         if ($c['docp'] === '00' || $c['docp'] === '02') {
             $left['not read (docp 00 or 02)']++;
             continue;
@@ -176,6 +181,9 @@ function dxrCharges(string $path, array $guarantors, string $from, string $to): 
         ];
     }
     fclose($handle);
+    foreach ($charges as $i => $c) {
+        $charges[$i]['same_exam'] = $sameExam[rriExamKey($c['visit'], $c['dos'], $c['cpt'])];
+    }
     if ($left['records'] > 0 && $left['in the dates'] === 0) {
         fwrite(STDERR, "no charge in those dates: check the dates and that this is a charcur unload\n");
     }
@@ -250,7 +258,7 @@ function dxrWriteOutputs(string $base, array $charges, array $decided, array $le
         ),
         '',
         sprintf(
-            'Coded from the report, no coder: %d of the %d charges read%s',
+            'Coded from the report, no coder: %d of the %d charges decided%s',
             count($auto),
             $decidedCount,
             $decidedCount > 0 ? sprintf(' (%.1f%%)', 100 * count($auto) / $decidedCount) : ''

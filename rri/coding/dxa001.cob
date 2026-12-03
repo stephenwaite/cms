@@ -22,6 +22,13 @@
       *
       *  out: key(11) acct(8) visitno(7) dos(8) cpt(5) paycode(3)
       *       dob(8) clinical(40) admit diag(23) docr(3)
+      *
+      *  It also writes visitno(7) dos(8) cpt(5) of every charnew
+      *  charge, listed or not. The report is found by the visit,
+      *  the date and the CPT (the charge has no accession), so
+      *  when two charges share those three a report cannot be
+      *  told to be the one or the other's: dx_charnew.php leaves
+      *  such charges to the coder.
       *----------------------------------------------------------------
        IDENTIFICATION DIVISION.
        PROGRAM-ID. dxa001.
@@ -41,6 +48,9 @@
            SELECT FILEOUT ASSIGN TO "S40" ORGANIZATION
                LINE SEQUENTIAL.
 
+           SELECT ALLOUT ASSIGN TO "S45" ORGANIZATION
+               LINE SEQUENTIAL.
+
        DATA DIVISION.
 
        FILE SECTION.
@@ -53,6 +63,9 @@
 
        FD  FILEOUT.
        01  FILEOUT01 PIC X(116).
+
+       FD  ALLOUT.
+       01  ALLOUT01 PIC X(20).
 
        WORKING-STORAGE SECTION.
 
@@ -68,7 +81,7 @@
        PROCEDURE DIVISION.
        P0.
            OPEN INPUT CHARNEW GARFILE
-           OPEN OUTPUT FILEOUT.
+           OPEN OUTPUT FILEOUT ALLOUT.
 
        P1.
            READ CHARNEW
@@ -77,6 +90,11 @@
            END-READ
 
            ADD 1 TO REC-CNT
+
+           MOVE SPACE TO ALLOUT01
+           STRING CD-VISITNO CD-DATE-T CD-CPT
+               DELIMITED BY SIZE INTO ALLOUT01
+           WRITE ALLOUT01
 
            IF CD-DIAG NOT = "0000000" OR CD-AUTO NOT = SPACE
                ADD 1 TO CODED-CNT
@@ -156,5 +174,5 @@
                " MEASURE " FLAG-CNT
            DISPLAY "  ACCIDENT " ACC-CNT " XXX003C RULE " RULE-CNT
                " NO GARFILE " NOGAR-CNT
-           CLOSE CHARNEW GARFILE FILEOUT.
+           CLOSE CHARNEW GARFILE FILEOUT ALLOUT.
            STOP RUN.

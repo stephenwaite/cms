@@ -10,6 +10,12 @@
  * is high confidence and the codes pass the checks of the coders' workbook (dxDecide() with
  * no codes from the facility to fall back on: Rutland sends none). Everything else is left to
  * a coder, with the reason.
+ *
+ * The report is found by the visit, the date of service and the CPT: the charge carries no
+ * accession. So the report is the charge's only when the visit has one such exam that day:
+ * one charge with those three (same_exam, counted by the caller over every charge it knows)
+ * and one report with them. The same exam twice on a visit in a day is left to a coder, also
+ * when only one of the two reports is there yet.
  */
 
 declare(strict_types=1);
@@ -74,6 +80,14 @@ function rriOneReport(RriReports $reports, string $acct, string $visit, string $
 }
 
 /**
+ * What an exam is known by without an accession: the visit, the date of service and the CPT.
+ */
+function rriExamKey(string $visit, string $dos, string $cpt): string
+{
+    return trim($visit) . '|' . trim($dos) . '|' . trim($cpt);
+}
+
+/**
  * What identifies a charge across runs: the charnew key changes with every load.
  *
  * @param array<string, string> $c
@@ -113,8 +127,9 @@ function rriDxWhyCoder(array $suggested, string $cpt, string $paycode, ?array $v
 /**
  * Read the report of each charge and decide.
  *
- * @param list<array<string, string>> $charges each with acct, visit, dos, cpt, paycode,
- *        clinical and admit (the last two may be '')
+ * @param list<array<string, mixed>> $charges each with acct, visit, dos, cpt, paycode,
+ *        clinical and admit (the last two may be '') and same_exam: how many charges share its
+ *        visit, date of service and CPT, itself included (rriSameExam())
  * @param array<string, mixed> $lists dxLoadLists()
  * @param ?array<string, true> $valid
  * @param array<string, list<array{string, string}>> $saved answers kept from earlier runs, by
@@ -141,6 +156,10 @@ function rriDxDecideAll(
     $decided = [];
     $codes = [];
     foreach ($charges as $i => $c) {
+        if ((int) $c['same_exam'] !== 1) {
+            $decided[$i] = ['decision' => 'coder', 'why' => ['more than one charge for this exam on the visit'], 'codes' => [], 'asked' => false];
+            continue;
+        }
         $before = $saved[rriChargeId($c)] ?? null;
         if ($before !== null) {
             $codes[$i] = $before;
@@ -158,12 +177,14 @@ function rriDxDecideAll(
         $requests[$id] = icd10Request($model, $effort, [$c['cpt']], $report, $additions, '', $notes);
         $second[$id] = icd10Request($model, $effort, [$c['cpt']], $report, $additions, $indication === '' ? DX_NO_INDICATION : $indication, $notes);
     }
+    $twice = count(array_filter($decided, static fn (array $d): bool => $d['decision'] === 'coder'));
     fwrite(STDERR, sprintf(
-        "%d charges: %d answered by an earlier run (nothing sent), %d reports to read, %d with no report to use\n",
+        "%d charges: %d answered by an earlier run (nothing sent), %d reports to read, %d with no report to use, %d the same exam twice on the visit (not read)\n",
         count($charges),
         count($codes),
         count($requests),
-        count($decided)
+        count($decided) - $twice,
+        $twice
     ));
     // A results file that is already there is a run being finished: what it answered is kept.
     $results = dxLoadResults($resultsPath);

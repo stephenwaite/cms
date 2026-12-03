@@ -5,12 +5,15 @@
  * the ones that can be coded without a coder (rri-dx-autocode runs it between dxa001 and
  * dxa002).
  *
- *   php dx_charnew.php <dxa001 extract> <answers out> --lists gifford-dx-lists.json
- *           [--valid icd10_valid.txt] [--model M] [--effort E] [--workers 4]
- *           [--saved dx-suggested.jsonl] [--refresh]
+ *   php dx_charnew.php <dxa001 extract> <answers out> --charges <dxa001 charge list>
+ *           --lists gifford-dx-lists.json [--valid icd10_valid.txt] [--model M] [--effort E]
+ *           [--workers 4] [--saved dx-suggested.jsonl] [--refresh]
  *
  * in:  dxa001 lines - key(11) acct(8) visitno(7) dos(8) cpt(5) paycode(3) dob(8)
  *      clinical(40) admit diag(23) docr(3)
+ *      --charges: dxa001's list of every charnew charge - visitno(7) dos(8) cpt(5). The report
+ *      is found by those three, so a charge that shares them with another one (the exam done
+ *      twice on the visit that day, or billed on two lines) is left to the coder unread.
  * out: one line per charge to code, for dxa002 - key(11) dx1(7) dx2(7), the codes as charnew
  *      keeps them (no dot); dx2 is spaces when there is one code.
  *
@@ -38,14 +41,22 @@ declare(strict_types=1);
 require_once __DIR__ . '/dx_rri.php';
 
 [$positional, $options] = dxArgs(array_slice($argv, 1), ['refresh']);
-if (count($positional) !== 2 || !isset($options['lists'])) {
-    dxFail('usage: php dx_charnew.php <dxa001 extract> <answers out> --lists gifford-dx-lists.json [--valid F] [--model M] [--effort E] [--workers 4] [--saved FILE] [--refresh]');
+if (count($positional) !== 2 || !isset($options['lists'], $options['charges'])) {
+    dxFail('usage: php dx_charnew.php <dxa001 extract> <answers out> --charges <dxa001 charge list> --lists gifford-dx-lists.json [--valid F] [--model M] [--effort E] [--workers 4] [--saved FILE] [--refresh]');
 }
 [$extractPath, $answersPath] = $positional;
 $lines = file($extractPath, FILE_IGNORE_NEW_LINES);
 if ($lines === false) {
     dxFail("cannot read $extractPath");
 }
+$every = is_readable($options['charges']) ? file($options['charges'], FILE_IGNORE_NEW_LINES) : false;
+if ($every === false) {
+    dxFail("cannot read {$options['charges']}");
+}
+$sameExam = array_count_values(array_map(
+    static fn (string $l): string => rriExamKey(substr(str_pad($l, 20), 0, 7), substr(str_pad($l, 20), 7, 8), substr(str_pad($l, 20), 15, 5)),
+    array_values(array_filter($every, static fn (string $l): bool => trim($l) !== ''))
+));
 $lists = dxLoadLists($options['lists']);
 if ($lists['quick_pick'] === []) {
     dxFail('that lists file has no quick-pick list: make it again with gifford-dx-lists.py');
@@ -73,6 +84,8 @@ foreach ($lines as $line) {
         $bad++;
         continue;
     }
+    // A charge missing from the list of all of them cannot be shown to be the only one.
+    $c['same_exam'] = $sameExam[rriExamKey($c['visit'], $c['dos'], $c['cpt'])] ?? 0;
     $charges[] = $c;
 }
 echo sprintf("dx_charnew: %d charges to read, %d lines not usable\n", count($charges), $bad);

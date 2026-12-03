@@ -5,10 +5,14 @@
 # xxx003c passes over it, and rri-dx-review (dxa003) is where a coder looks
 # at those charges and keeps, changes or uncodes each one.
 #   dxa001          read, uncoded charges with no rule of their own in
-#                   xxx003c, no measure flag and no accident -> dx-extract
+#                   xxx003c, no measure flag and no accident -> dx-extract;
+#                   visit, date and CPT of every charge -> dx-charges
 #   dx_charnew.php  dx-extract + the reports -> dx-answers: the charges with
 #                   one report, a first code that is high confidence and
-#                   codes that pass the coders' workbook checks
+#                   codes that pass the coders' workbook checks. the report
+#                   is found by visit, date and CPT (no accession on the
+#                   charge), so two charges that share those in dx-charges
+#                   are left to the coder
 #   dxa002          dx-answers -> CD-DIAG, CD-DX2 and CD-AUTO of charnew,
 #                   each code checked against the ICD10 file; report
 #                   dx-report, changed records backed up whole to
@@ -84,10 +88,10 @@ show_wait() {
 PHP_DIR=/home/stee/src/cms/php/rri
 stamp=$(date +%Y%m%d%H%M%S)
 
-S30=charnew; S35=garfile; S40=dx-extract
-export S30 S35 S40
+S30=charnew; S35=garfile; S40=dx-extract; S45=dx-charges
+export S30 S35 S40 S45
 $RUNCBL /home/sidw/dxa001.acu || exit 1
-unset S30 S35 S40
+unset S30 S35 S40 S45
 
 if [ ! -s dx-extract ]; then
     echo "no charge to read, nothing to do"
@@ -104,7 +108,7 @@ if [ ! -r "$LISTS" ]; then
 fi
 
 rm -f dx-answers
-args=(dx-extract dx-answers --lists "$LISTS")
+args=(dx-extract dx-answers --charges dx-charges --lists "$LISTS")
 [ -n "${RRI_DX_VALID:-}" ] && args+=(--valid "$RRI_DX_VALID")
 # the cobol runtime clears the screen when the next program starts, so what
 # the php step says is kept and shown again at the end
