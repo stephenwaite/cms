@@ -1,0 +1,418 @@
+      * @package cms
+      * @link    http://www.cmsvt.com
+      * @author  s waite <cmswest@sover.net>
+      * @copyright Copyright (c) 2026 cms <cmswest@sover.net>
+      * @license https://github.com/openemr/openemr/blob/master/LICENSE
+      *          GNU General Public License 3
+      *
+      *  dxa003: a coder reviews the charnew charges whose
+      *  diagnosis was read from the report without a coder
+      *  (rri-dx-autocode, CD-AUTO "A "). xxx003c passes over
+      *  those charges; this is where they are looked at.
+      *
+      *  For each one it shows the charge as xxx003c does and the
+      *  codes on it with their titles, and takes:
+      *    <Enter>  keep the codes (marked K, reviewed)
+      *    C        change them: one or two codes keyed, checked
+      *             against the ICD10 file as xxx003c checks (C)
+      *    U        uncode it: the diagnosis is cleared and the
+      *             charge comes up in xxx003c like any other (U).
+      *             it is not coded from the report again
+      *    G        grab the read (emr-4, as in xxx003c)
+      *    B        leave it for later, not reviewed
+      *    END      stop
+      *  Every change is written to the log file.
+      *----------------------------------------------------------------
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. dxa003.
+       AUTHOR. s WAITE.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+
+           SELECT CHARNEW ASSIGN TO "S30"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS CHARNEW-KEY
+               LOCK MODE MANUAL STATUS IS CHARNEW-STAT.
+
+           SELECT GARFILE ASSIGN TO "S35"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS G-GARNO
+               ALTERNATE RECORD KEY IS G-ACCT WITH DUPLICATES
+               LOCK MODE MANUAL.
+
+           SELECT DIAGFILE ASSIGN TO "S40"
+               ORGANIZATION IS INDEXED
+               ACCESS IS DYNAMIC
+               RECORD KEY IS DIAG-KEY
+               ALTERNATE RECORD KEY IS DIAG-TITLE WITH DUPLICATES.
+
+           SELECT PROCFILE ASSIGN TO "S45"
+               ORGANIZATION IS INDEXED
+               ACCESS IS DYNAMIC
+               RECORD KEY IS PROC-KEY.
+
+           SELECT OPTIONAL OUTFILE ASSIGN TO "S50"
+               ORGANIZATION IS LINE SEQUENTIAL.
+
+           SELECT FILEOUT2 ASSIGN TO "S70"
+               ORGANIZATION LINE SEQUENTIAL.
+
+       DATA DIVISION.
+
+       FILE SECTION.
+
+       FD  CHARNEW.
+           COPY charnew.CPY.
+
+       FD  GARFILE.
+           COPY garfile.CPY.
+
+       FD  DIAGFILE
+           BLOCK CONTAINS 8 RECORDS
+           DATA RECORD IS DIAG01.
+       01  DIAG01.
+           02 DIAG-KEY       PIC X(7).
+           02 DIAG-TITLE.
+               03 DIAG-T1    PIC XXX.
+               03 DIAG-T2    PIC X(58).
+           02 DIAG-MEDB      PIC X(5).
+
+       FD  PROCFILE.
+           COPY procfile.CPY.
+
+       FD  OUTFILE.
+       01  OUTFILE01         PIC X(132).
+
+       FD  FILEOUT2.
+       01  FILEOUT201        PIC X(40).
+
+       WORKING-STORAGE SECTION.
+
+       01  ALF1              PIC X.
+       01  ANS               PIC X(3).
+       01  HOLD-KEY          PIC X(11) VALUE SPACE.
+       01  IN-DX             PIC X(7).
+       01  NEW-DX1           PIC X(7).
+       01  NEW-DX2           PIC X(7).
+       01  NEW-AUTO          PIC XX.
+       01  OLD-DX1           PIC X(7).
+       01  OLD-DX2           PIC X(7).
+       01  DX-OK             PIC 9.
+       01  DX-TITLE          PIC X(61).
+       01  WAIT-CNT          PIC 9(6) VALUE 0.
+       01  DONE-CNT          PIC 9(6) VALUE 0.
+       01  KEPT-CNT          PIC 9(6) VALUE 0.
+       01  CHG-CNT           PIC 9(6) VALUE 0.
+       01  UNC-CNT           PIC 9(6) VALUE 0.
+       01  NEF6              PIC ZZZZZ9.
+       01  NEF6B             PIC ZZZZZ9.
+       01  WS-STATE          PIC X(40).
+       01  LOWERS            PIC X(26)
+           VALUE "abcdefghijklmnopqrstuvwxyz".
+       01  UPPERS            PIC X(26)
+           VALUE "ABCDEFGHIJKLMNOPQRSTUVWXYZ".
+       01  CHARNEW-STAT.
+           02 CHARNEW-STAT1  PIC X.
+           02 CHARNEW-STAT2  PIC X.
+
+       PROCEDURE DIVISION.
+
+      *----------------------------------------------------------------
+       P0.
+           OPEN INPUT DIAGFILE PROCFILE GARFILE
+           OPEN EXTEND OUTFILE
+           OPEN INPUT CHARNEW
+           OPEN OUTPUT FILEOUT2.
+
+      *    how many there are, before anything is asked
+       P0-COUNT.
+           READ CHARNEW NEXT
+             AT END
+               GO TO P0-ASK
+           END-READ
+           IF CD-AUTO(1:1) = "A"
+               ADD 1 TO WAIT-CNT
+           END-IF
+           IF CD-AUTO(1:1) = "K" OR "C"
+               ADD 1 TO DONE-CNT
+           END-IF
+           GO TO P0-COUNT.
+
+       P0-ASK.
+           MOVE WAIT-CNT TO NEF6
+           MOVE DONE-CNT TO NEF6B
+           DISPLAY "Charges coded from the report: " NEF6
+                   " to review, " NEF6B " reviewed already"
+           IF WAIT-CNT = 0 AND DONE-CNT = 0
+               GO TO P99
+           END-IF
+           DISPLAY "0 = the ones to review, 1 = all of them"
+           ACCEPT ALF1.
+
+      *----------------------------------------------------------------
+      *  the next charge after HOLD-KEY. the file is positioned
+      *  again each time: a rewrite closes and reopens it.
+       P1.
+           MOVE HOLD-KEY TO CHARNEW-KEY
+           START CHARNEW KEY IS GREATER THAN CHARNEW-KEY
+             INVALID
+               GO TO P99
+           END-START
+           READ CHARNEW NEXT
+             AT END
+               GO TO P99
+           END-READ
+           MOVE CHARNEW-KEY TO HOLD-KEY
+
+           IF NOT (CD-AUTO(1:1) = "A" OR "K" OR "C")
+               GO TO P1
+           END-IF
+           IF ALF1 NOT = "1" AND CD-AUTO(1:1) NOT = "A"
+               GO TO P1
+           END-IF.
+
+      *----------------------------------------------------------------
+       P2.
+           MOVE CD-KEY8 TO G-GARNO
+           READ GARFILE
+             INVALID
+               DISPLAY "GARNO NOT AVAILABLE FOR SOME UNKNOWN REASON"
+               DISPLAY "PLEASE RECORD THIS FACT " CD-KEY8
+           END-READ
+           MOVE CD-PROC TO PROC-KEY
+           MOVE SPACE TO PROC-TITLE
+           READ PROCFILE
+             INVALID
+               DISPLAY "bad " CD-PROC
+           END-READ
+
+           DISPLAY " "
+           DISPLAY CD-DATE-T(5:2) "-" CD-DATE-T(7:2) "-"
+                   CD-DATE-T(1:4)
+                   " " CD-PROC1 " " CD-MOD2 " " CD-MOD3
+                   " " CD-PAYCODE " " CD-PLACE
+                   " " G-DOB(5:2) "-" G-DOB(7:2) "-" G-DOB(1:4)
+                   " " G-ACCT " " CD-NAME
+           DISPLAY PROC-TITLE
+           IF CD-DAT1 NOT = "00000000"
+               DISPLAY "accident!"
+           END-IF
+           DISPLAY CD-CLINICAL
+           DISPLAY CD-ADMIT-DIAG
+           DISPLAY " "
+
+           MOVE "coded from the report, not reviewed" TO WS-STATE
+           IF CD-AUTO(1:1) = "K"
+               MOVE "coded from the report, kept on review"
+                 TO WS-STATE
+           END-IF
+           IF CD-AUTO(1:1) = "C"
+               MOVE "changed on review" TO WS-STATE
+           END-IF
+           DISPLAY WS-STATE
+
+           MOVE CD-DIAG TO IN-DX
+           PERFORM DX-LOOK THRU DX-LOOK-EXIT
+           DISPLAY " DIAG  " CD-DIAG " " DX-TITLE
+           IF CD-DX2 NOT = "0000000" AND CD-DX2 NOT = SPACE
+               MOVE CD-DX2 TO IN-DX
+               PERFORM DX-LOOK THRU DX-LOOK-EXIT
+               DISPLAY " 2ND   " CD-DX2 " " DX-TITLE
+           END-IF.
+
+       P2-ASK.
+           DISPLAY " <Enter> keep, C change, U uncode for xxx003c,"
+                   " G grab read, B later, END"
+           MOVE SPACE TO ANS
+           ACCEPT ANS
+           INSPECT ANS CONVERTING LOWERS TO UPPERS
+
+           IF ANS = "END"
+               GO TO P99
+           END-IF
+
+           IF ANS = "B"
+               GO TO P1
+           END-IF
+
+           IF ANS = "G"
+               PERFORM 10-GR
+               GO TO P2
+           END-IF
+
+           IF ANS = SPACE
+               IF CD-AUTO(1:1) NOT = "A"
+                   GO TO P1
+               END-IF
+               MOVE CD-DIAG TO NEW-DX1
+               MOVE CD-DX2 TO NEW-DX2
+               MOVE "K " TO NEW-AUTO
+               PERFORM RE-WRITE-CHARNEW THRU RE-WRITE-CHARNEW-EXIT
+               GO TO P1
+           END-IF
+
+           IF ANS = "U"
+               DISPLAY " Clear the diagnosis and send this charge"
+                       " to xxx003c? Y = yes"
+               MOVE SPACE TO ANS
+               ACCEPT ANS
+               INSPECT ANS CONVERTING LOWERS TO UPPERS
+               IF ANS NOT = "Y"
+                   GO TO P2-ASK
+               END-IF
+               MOVE "0000000" TO NEW-DX1 NEW-DX2
+               MOVE "U " TO NEW-AUTO
+               PERFORM RE-WRITE-CHARNEW THRU RE-WRITE-CHARNEW-EXIT
+               GO TO P1
+           END-IF
+
+           IF ANS NOT = "C"
+               GO TO P2-ASK
+           END-IF.
+
+      *----------------------------------------------------------------
+      *  C: the code or two codes that belong on the charge
+       P3.
+           DISPLAY " DIAG? (X = no change)"
+           MOVE SPACE TO IN-DX
+           ACCEPT IN-DX
+           INSPECT IN-DX CONVERTING LOWERS TO UPPERS
+           IF IN-DX = "X" OR IN-DX = SPACE
+               GO TO P2-ASK
+           END-IF
+           PERFORM DX-LOOK THRU DX-LOOK-EXIT
+           IF DX-OK = 0
+               DISPLAY IN-DX " " DX-TITLE
+               GO TO P3
+           END-IF
+           DISPLAY IN-DX " " DX-TITLE
+           MOVE IN-DX TO NEW-DX1.
+
+       P3-2.
+           DISPLAY " 2nd diag? the code, or <Enter> for none"
+           MOVE SPACE TO IN-DX
+           ACCEPT IN-DX
+           INSPECT IN-DX CONVERTING LOWERS TO UPPERS
+           MOVE "0000000" TO NEW-DX2
+           IF IN-DX NOT = SPACE AND IN-DX NOT = NEW-DX1
+               PERFORM DX-LOOK THRU DX-LOOK-EXIT
+               IF DX-OK = 0
+                   DISPLAY IN-DX " " DX-TITLE
+                   GO TO P3-2
+               END-IF
+               DISPLAY IN-DX " " DX-TITLE
+               MOVE IN-DX TO NEW-DX2
+           END-IF
+           MOVE "C " TO NEW-AUTO
+           PERFORM RE-WRITE-CHARNEW THRU RE-WRITE-CHARNEW-EXIT
+           GO TO P1.
+
+      *----------------------------------------------------------------
+      *  DX-LOOK: IN-DX in the ICD10 file. DX-OK is 1 and DX-TITLE
+      *  its title when it can go on a charge; else DX-OK is 0 and
+      *  DX-TITLE says why not.
+       DX-LOOK.
+           MOVE 0 TO DX-OK
+           MOVE IN-DX TO DIAG-KEY
+           READ DIAGFILE
+             INVALID
+               MOVE "NOT ON FILE" TO DX-TITLE
+               GO TO DX-LOOK-EXIT
+           END-READ
+           IF DIAG-TITLE(1:1) = "?"
+               MOVE "WAS INACTIVATED" TO DX-TITLE
+               GO TO DX-LOOK-EXIT
+           END-IF
+           MOVE DIAG-TITLE TO DX-TITLE
+           MOVE 1 TO DX-OK.
+
+       DX-LOOK-EXIT.
+           EXIT.
+
+      *----------------------------------------------------------------
+      *  RE-WRITE-CHARNEW: NEW-DX1, NEW-DX2 and NEW-AUTO onto the
+      *  charge HOLD-KEY. charnew is open for update only for the
+      *  rewrite, as in xxx003c, and the record is read again
+      *  first: a charge someone has changed since it was shown is
+      *  left as it is.
+       RE-WRITE-CHARNEW.
+           MOVE CD-DIAG TO OLD-DX1
+           MOVE CD-DX2 TO OLD-DX2
+           CLOSE CHARNEW
+           OPEN I-O CHARNEW
+           MOVE HOLD-KEY TO CHARNEW-KEY
+           READ CHARNEW
+             INVALID
+               DISPLAY "THAT'S ODD. CHARGE NOT THERE ANY MORE."
+               ACCEPT OMITTED
+               GO TO RE-WRITE-CHARNEW-DONE
+           END-READ
+           IF CD-DIAG NOT = OLD-DX1 OR CD-DX2 NOT = OLD-DX2
+               OR NOT (CD-AUTO(1:1) = "A" OR "K" OR "C")
+               DISPLAY "CHANGED BY SOMEONE ELSE SINCE, LEFT AS IT IS."
+               ACCEPT OMITTED
+               GO TO RE-WRITE-CHARNEW-DONE
+           END-IF
+           MOVE NEW-DX1 TO CD-DIAG
+           MOVE NEW-DX2 TO CD-DX2
+           MOVE NEW-AUTO TO CD-AUTO
+           REWRITE CHARNEW01
+             INVALID
+               DISPLAY "THAT'S ODD. RECORD NOT MODIFIED AT THIS TIME."
+               DISPLAY CHARNEW-STAT
+               ACCEPT OMITTED
+               GO TO RE-WRITE-CHARNEW-DONE
+           END-REWRITE
+
+           MOVE SPACE TO OUTFILE01
+           IF NEW-AUTO = "K "
+               ADD 1 TO KEPT-CNT
+               STRING HOLD-KEY " DOS " CD-DATE-T " CPT " CD-CPT
+                      " KEPT " CD-DIAG " " CD-DX2
+                      DELIMITED BY SIZE INTO OUTFILE01
+           END-IF
+           IF NEW-AUTO = "C "
+               ADD 1 TO CHG-CNT
+               STRING HOLD-KEY " DOS " CD-DATE-T " CPT " CD-CPT
+                      " CHANGED " OLD-DX1 " " OLD-DX2 " TO "
+                      CD-DIAG " " CD-DX2
+                      DELIMITED BY SIZE INTO OUTFILE01
+           END-IF
+           IF NEW-AUTO = "U "
+               ADD 1 TO UNC-CNT
+               STRING HOLD-KEY " DOS " CD-DATE-T " CPT " CD-CPT
+                      " UNCODED, WAS " OLD-DX1 " " OLD-DX2
+                      DELIMITED BY SIZE INTO OUTFILE01
+           END-IF
+           WRITE OUTFILE01.
+
+       RE-WRITE-CHARNEW-DONE.
+           CLOSE CHARNEW
+           OPEN INPUT CHARNEW.
+
+       RE-WRITE-CHARNEW-EXIT.
+           EXIT.
+
+      *----------------------------------------------------------------
+       10-GR.
+           MOVE SPACE TO FILEOUT201
+           STRING G-ACCT CD-VISITNO CHARNEW-KEY CD-DATE-T CD-CPT
+                  DELIMITED BY SIZE INTO FILEOUT201
+           WRITE FILEOUT201.
+           CLOSE FILEOUT2
+           CALL "SYSTEM" USING "emr-4"
+           OPEN OUTPUT FILEOUT2.
+
+      *----------------------------------------------------------------
+       P99.
+           MOVE KEPT-CNT TO NEF6
+           DISPLAY "kept " NEF6
+           MOVE CHG-CNT TO NEF6
+           DISPLAY "changed " NEF6
+           MOVE UNC-CNT TO NEF6
+           DISPLAY "uncoded " NEF6
+           CLOSE CHARNEW PROCFILE GARFILE DIAGFILE OUTFILE FILEOUT2.
+           STOP RUN.
