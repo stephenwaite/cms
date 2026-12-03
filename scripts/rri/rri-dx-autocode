@@ -1,0 +1,129 @@
+#!/bin/bash
+# rri-dx-autocode: read the diagnosis of the charnew charges waiting to be
+# coded from their reports and put it on the ones that are sure, so only the
+# rest come up in xxx003c. A charge coded here is marked (CD-AUTO "A "):
+# xxx003c passes over it, and rri-dx-review (dxa003) is where a coder looks
+# at those charges and keeps, changes or uncodes each one.
+#   dxa001          read, uncoded charges with no rule of their own in
+#                   xxx003c, no measure flag and no accident -> dx-extract
+#   dx_charnew.php  dx-extract + the reports -> dx-answers: the charges with
+#                   one report, a first code that is high confidence and
+#                   codes that pass the coders' workbook checks
+#   dxa002          dx-answers -> CD-DIAG, CD-DX2 and CD-AUTO of charnew,
+#                   each code checked against the ICD10 file; report
+#                   dx-report, changed records backed up whole to
+#                   dx-bak-<timestamp>
+# a step of the load, run by hand: after mea003 has flagged the day's charges
+# and rri-docp has set the reading radiologists, before the coders start
+# xxx003c. not while they are coding or reviewing: dxa002 rewrites charnew
+# records. it can be run again on a later day's load: a charge whose report
+# was not there yet is picked up then, and one that is coded, or was sent
+# back to xxx003c by a reviewer, is skipped. charnew is only touched by
+# dxa002.
+#   rri-dx-autocode          runs all three steps
+#   DRY=1 rri-dx-autocode    dxa001 only: prints the counts and stops before
+#                            anything is fetched or sent
+# needs reads.php's environment (the RRI site) and ANTHROPIC_API_KEY: from the
+# shell, or from /etc/cms/rri-measure.env when that file is there. the coders'
+# lists are /home/rri/gifford-dx-lists.json (gifford-dx-lists.py makes the
+# file from their workbook), or RRI_DX_LISTS; RRI_DX_VALID names a valid-code
+# list (one code a line) to check against as well.
+cd /home/rri || exit 1
+# the last step rewrites charnew records: not while a coder has xxx003c or
+# the review open (an open xxx003c also keeps reading the worklist it started
+# with).
+if pgrep -f 'xxx003c.acu|dxa003.acu' > /dev/null; then
+    echo "xxx003c or the review (dxa003) is open, not run:"
+    pgrep -af 'xxx003c.acu|dxa003.acu'
+    exit 1
+fi
+if [ -r /etc/cms/rri-measure.env ]; then
+    set -a; . /etc/cms/rri-measure.env; set +a
+fi
+LISTS=${RRI_DX_LISTS:-/home/rri/gifford-dx-lists.json}
+
+# show_wait <file> <command...>: run the command and show its lines as they
+# come, each also kept in <file>. on a terminal a turning bar and the seconds
+# so far fill the wait between lines: the reading takes minutes and says
+# little, and a still screen looks hung. the bar is only on the screen, never
+# in <file>, and not shown at all when the output is not a terminal. the
+# status is the command's.
+show_wait() {
+    local out=$1
+    shift
+    : > "$out"
+    "$@" 2>&1 | {
+        local bar='|/-\' n=0 start=$SECONDS line part='' rc tty=0
+        [ -t 1 ] && tty=1
+        while :; do
+            IFS= read -r -t 0.25 line
+            rc=$?
+            if [ $rc -gt 128 ]; then
+                # nothing new in the last quarter second (read keeps the
+                # start of a line that is not finished yet)
+                part+=$line
+                [ $tty = 1 ] && printf '\r%s reading the reports, %ds ' \
+                    "${bar:n++%4:1}" $((SECONDS - start))
+                continue
+            fi
+            line=$part$line
+            part=''
+            # rc 1 is the end of the output: only a last line that had no
+            # newline is left to show
+            if [ $rc -eq 0 ] || [ -n "$line" ]; then
+                [ $tty = 1 ] && printf '\r\033[K'
+                printf '%s\n' "$line" | tee -a "$out"
+            fi
+            [ $rc -eq 0 ] || break
+        done
+        [ $tty = 1 ] && printf '\r\033[K'
+    }
+    return "${PIPESTATUS[0]}"
+}
+
+PHP_DIR=/home/stee/src/cms/php/rri
+stamp=$(date +%Y%m%d%H%M%S)
+
+S30=charnew; S35=garfile; S40=dx-extract
+export S30 S35 S40
+$RUNCBL /home/sidw/dxa001.acu || exit 1
+unset S30 S35 S40
+
+if [ ! -s dx-extract ]; then
+    echo "no charge to read, nothing to do"
+    exit 0
+fi
+if [ "${DRY:-}" = 1 ]; then
+    echo "dry run: $(wc -l < dx-extract) charges listed, by paycode:"
+    cut -c40-42 dx-extract | sort | uniq -c
+    exit 0
+fi
+if [ ! -r "$LISTS" ]; then
+    echo "cannot read the coders' lists $LISTS (set RRI_DX_LISTS=/path/gifford-dx-lists.json), not run"
+    exit 1
+fi
+
+rm -f dx-answers
+args=(dx-extract dx-answers --lists "$LISTS")
+[ -n "${RRI_DX_VALID:-}" ] && args+=(--valid "$RRI_DX_VALID")
+# the cobol runtime clears the screen when the next program starts, so what
+# the php step says is kept and shown again at the end
+show_wait dx-php.out php "$PHP_DIR/dx_charnew.php" "${args[@]}" || exit 1
+if [ ! -s dx-answers ]; then
+    echo "nothing sure enough to code from the report, charnew not touched"
+    exit 0
+fi
+
+S30=dx-answers; S35=charnew; S40=dx-report; S45=dx-bak-$stamp
+S50=/home/sidw/icd10file
+export S30 S35 S40 S45 S50
+$RUNCBL /home/sidw/dxa002.acu
+rc=$?
+unset S30 S35 S40 S45 S50
+echo "rri-dx-autocode $stamp" >> dx-report.log
+cat dx-php.out dx-report >> dx-report.log
+echo
+cat dx-php.out
+tail -1 dx-report
+echo "the coders review these with rri-dx-review"
+exit $rc

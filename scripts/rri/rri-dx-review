@@ -1,0 +1,19 @@
+#!/bin/bash
+# rri-dx-review: a coder reviews the charges rri-dx-autocode coded from the
+# report (dxa003): keep, change or uncode each one. xxx003c passes over those
+# charges, so this is where they are looked at. what is kept, changed or
+# uncoded is logged in filedxa003.
+cd /home/rri || exit 1
+
+export S30=charnew
+export S35=garfile
+export S40=/home/sidw/icd10file
+export S45=procfile
+export S50=filedxa003
+export S70="$HOME/W2$tid$USER";
+
+$RUNCBL /home/sidw/dxa003.acu
+
+unset S30 S35 S40 S45 S50 S70
+
+exit

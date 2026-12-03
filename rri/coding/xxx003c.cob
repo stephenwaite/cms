@@ -249,6 +249,15 @@
                GO TO P1
            END-IF
 
+      *    skip the charges coded from the report without a coder
+      *    (rri-dx-autocode: A, or K or C once reviewed), whatever
+      *    was answered above: dxa003 is where a coder reviews them.
+      *    dxa001 leaves the exams with a rule of their own below to
+      *    this program: a rule added here goes in its RULE-EXAM too
+           IF CD-AUTO(1:1) = "A" OR "K" OR "C"
+               GO TO P1
+           END-IF
+
       *    skip unread which are handled in P1-0
            IF CD-DOCP = "02"
                GO TO P1

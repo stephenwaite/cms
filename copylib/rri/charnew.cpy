@@ -50,7 +50,13 @@
            02 CD-QS1 PIC XX.
            02 CD-QS2 PIC XX.
            02 CD-QS3 PIC XX.
-           02 FILLER PIC XX.
+      *    set when the diagnosis was read from the report without a
+      *    coder (rri-dx-autocode). first byte: A coded from the
+      *    report, K a coder reviewed it and kept it, C a coder
+      *    reviewed it and changed it, U a coder sent it back to
+      *    xxx003c to be coded there; spaces on any other charge.
+      *    not on charfile: rrr254 does not carry it on
+           02 CD-AUTO PIC XX.
            02 CD-CLINICAL PIC X(40).
            02 CD-ADMIT-DIAG PIC X(23).
            02 CD-VISITNO PIC X(7).
