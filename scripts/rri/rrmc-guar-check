@@ -1,0 +1,46 @@
+#!/bin/bash
+# rrmc-guar-check - after rrmc-peek MMDDYY, list the guarantors rrmc sent
+# that day (## record, col 145) beside the patient and each policy's
+# subscriber, relate code and subscriber dob, to see whether the guarantor
+# is the subscriber rrmc006 lacks when rrmc sends SELF or no name.
+# reads the day's file only; nothing in /home/rri is opened.
+#   rrmc-guar-check MMDDYY [MMDDYY ...]
+# for each day, in ~/rrmc-test/MMDDYY:
+#   guar-counts  the counts, no patient data: shown here, safe to paste
+#   guar-list    the visits to look at (patient data): the ones whose
+#                guarantor is not the patient and the ones with a policy
+#                rrmc006's subscriber check flags or should. rm when done.
+# the program is rri/util/rrmcguar.cob; ACU= names another copy of it.
+set -u
+
+if [ $# -eq 0 ]; then
+    echo "usage: rrmc-guar-check MMDDYY [MMDDYY ...] (run rrmc-peek MMDDYY first)" >&2
+    exit 1
+fi
+if [ -z "${RUNCBL:-}" ]; then
+    echo "ERROR: RUNCBL is not set" >&2; exit 1
+fi
+ACU=${ACU:-/home/sidw/rrmcguar.acu}
+if [ ! -s "$ACU" ]; then
+    echo "ERROR: no $ACU" >&2; exit 1
+fi
+
+rc=0
+for ans in "$@"; do
+    if [[ ! "$ans" =~ ^[0-9]{6}$ ]]; then
+        echo "ERROR: $ans is not MMDDYY" >&2; rc=1; continue
+    fi
+    dir=$HOME/rrmc-test/$ans
+    if [ ! -s "$dir/up" ]; then
+        echo "ERROR: no $dir/up, run rrmc-peek $ans first" >&2; rc=1; continue
+    fi
+    rm -f "$dir/guar-list" "$dir/guar-counts"
+    ( cd "$dir" && S60=up S65=guar-list S70=guar-counts $RUNCBL "$ACU" )
+    if [ $? -ne 0 ] || [ ! -s "$dir/guar-counts" ]; then
+        echo "ERROR: rrmcguar failed on $dir/up" >&2; rc=1; continue
+    fi
+    echo "== $ans"
+    cat "$dir/guar-counts"
+    echo "the visits (patient data): less $dir/guar-list"
+done
+exit $rc
