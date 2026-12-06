@@ -5,7 +5,7 @@
  * the workbook check would have stopped, had the codes a coder typed in xxx003c gone through
  * it. Reads no reports and sends nothing; runs on the billing server, where the unload is.
  *   php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile]
- *           [--from YYYYMMDD --to YYYYMMDD] [--valid icd10_valid.txt] [--out NAME]
+ *           [--from YYYYMMDD --to YYYYMMDD] [--valid icd10_valid.txt] [--remits A,B] [--out NAME]
  * UNLOAD is a `vutil -unl -t` unload of charcur (the default) or, with --layout charfile, of
  * the day's charfile before it is billed (rri-dx-check, from RRI-254). Without --from and
  * --to every record is taken. Quality-data G-code lines (measure 364/405 and the like) are
@@ -19,6 +19,12 @@
  *   - Vermont Medicaid primary: the first code is not on the unspecified list;
  *   - with --valid: every code is in the valid-code list.
  * The once-per-lifetime rule needs the patient's history and is not checked.
+ * --remits takes unloads of the 835 detail files iedidetl writes (copylib/rri/caredetl.cpy,
+ * 278 bytes: /home/rri/caredetl for Medicare, /home/rri/iedidetl for the others), comma
+ * separated, and says for each failing charge what came back for its account, date of
+ * service and CPT: paid (the sum of the remit lines, takebacks included), taken back (paid
+ * once, then recouped to nothing), denied (remit lines that never paid, with their
+ * adjustment reason codes) or no remit.
  * It writes, in the current directory (--out names the files, default rri-dx-check-<time>):
  *   NAME.detail.csv    one line per charge that fails (PATIENT DATA: record key, visit, date)
  *   NAME.summary.txt   counts by exam, CPT, reason and code: codes only, the file to copy out
@@ -39,6 +45,111 @@ const DXC_LAYOUTS = [
         'dx2' => [129, 7], 'dx3' => [136, 7], 'dx4' => [162, 7], 'visit' => [175, 7],
     ],
 ];
+
+/** Columns of an iedidetl / caredetl unload (start, length), from copylib/rri/caredetl.cpy. */
+const DXC_REMIT = ['garno' => [0, 8], 'dos' => [8, 8], 'cpt' => [16, 5], 'paydate' => [25, 8], 'paid' => [88, 6]];
+/** The six adjustments: group (CO, PR, OA, PI) and reason code, 13 bytes each from byte 145. */
+const DXC_REMIT_ADJ = [145, 13];
+
+/**
+ * A signed display number as the files keep it, two decimals implied: the sign rides on the
+ * last digit (ACUCOBOL p-y for minus; the IBM convention {, A-I plus and }, J-R minus too).
+ */
+function dxcAmount(string $zoned): float
+{
+    $zoned = trim($zoned);
+    if ($zoned === '') {
+        return 0.0;
+    }
+    $last = substr($zoned, -1);
+    $sign = 1;
+    if (str_contains('pqrstuvwxy', $last)) {
+        $last = (string) (ord($last) - ord('p'));
+        $sign = -1;
+    } elseif (str_contains('}JKLMNOPQR', $last)) {
+        $last = $last === '}' ? '0' : (string) (ord($last) - ord('J') + 1);
+        $sign = -1;
+    } elseif (str_contains('{ABCDEFGHI', $last)) {
+        $last = $last === '{' ? '0' : (string) (ord($last) - ord('A') + 1);
+    }
+    $digits = substr($zoned, 0, -1) . $last;
+
+    return ctype_digit($digits) ? $sign * ((int) $digits) / 100 : 0.0;
+}
+
+/**
+ * What came back on the remits, by account, date of service and CPT.
+ *
+ * @param list<string> $paths
+ * @return array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, last: string}>
+ */
+function dxcLoadRemits(array $paths): array
+{
+    $remits = [];
+    foreach ($paths as $path) {
+        $handle = fopen($path, 'r');
+        if ($handle === false) {
+            dxFail("cannot read $path");
+        }
+        $lines = 0;
+        while (($line = fgets($handle)) !== false) {
+            $line = rtrim($line, "\r\n");
+            $f = [];
+            foreach (DXC_REMIT as $name => [$start, $length]) {
+                $f[$name] = substr($line, $start, $length);
+            }
+            if (preg_match('/^\d{8}$/', $f['dos']) !== 1) {
+                continue;
+            }
+            $lines++;
+            $key = trim($f['garno']) . '|' . $f['dos'] . '|' . trim($f['cpt']);
+            $r = $remits[$key] ?? ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
+            $r['lines']++;
+            $amount = dxcAmount($f['paid']);
+            $r['paid'] += $amount;
+            $r['ever'] = $r['ever'] || $amount > 0.004;
+            $r['last'] = max($r['last'], $f['paydate']);
+            [$at, $width] = DXC_REMIT_ADJ;
+            for ($i = 0; $i < 6; $i++) {
+                $group = trim(substr($line, $at + $i * $width, 2));
+                $reason = trim(substr($line, $at + $i * $width + 2, 5));
+                if ($group !== '' && $reason !== '') {
+                    $r['carcs'][$group . '-' . $reason] = true;
+                }
+            }
+            $remits[$key] = $r;
+        }
+        fclose($handle);
+        fwrite(STDERR, sprintf("%s: %d remit lines\n", basename($path), $lines));
+    }
+
+    return $remits;
+}
+
+/**
+ * paid, denied or no remit, and the detail for the file.
+ *
+ * @param ?array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, last: string}> $remits
+ * @return array{string, string, string}
+ */
+function dxcRemitStatus(?array $remits, string $garno, string $dos, string $cpt): array
+{
+    if ($remits === null) {
+        return ['', '', ''];
+    }
+    $r = $remits[$garno . '|' . $dos . '|' . $cpt] ?? null;
+    if ($r === null) {
+        return ['no remit', '', ''];
+    }
+
+    $status = match (true) {
+        $r['paid'] > 0.004 => 'paid',
+        $r['ever'] => 'taken back',
+        default => 'denied',
+    };
+
+    return [$status, sprintf('%.2f', $r['paid']), implode(' ', array_keys($r['carcs']))];
+}
 
 /**
  * The lists file with the parts dxLoadLists() leaves out: each exam's per-CPT limits and rules.
@@ -146,7 +257,7 @@ function dxcProblems(array $codes, string $cpt, string $payerClass, array $lists
 
 [$positional, $options] = dxArgs(array_slice($argv, 1), []);
 if (count($positional) !== 1 || !isset($options['lists'])) {
-    dxFail('usage: php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile] [--from YYYYMMDD --to YYYYMMDD] [--valid F] [--out NAME]');
+    dxFail('usage: php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile] [--from YYYYMMDD --to YYYYMMDD] [--valid F] [--remits A,B] [--out NAME]');
 }
 $options['layout'] ??= 'charcur';
 if (!isset(DXC_LAYOUTS[$options['layout']])) {
@@ -163,6 +274,7 @@ foreach (['from', 'to'] as $name) {
 $lists = dxLoadLists($options['lists']);
 $exams = dxcExamsByCpt($options['lists']);
 $valid = isset($options['valid']) ? rriLoadValid($options['valid']) : null;
+$remits = isset($options['remits']) ? dxcLoadRemits(array_values(array_filter(explode(',', $options['remits'])))) : null;
 
 $handle = fopen($positional[0], 'r');
 if ($handle === false) {
@@ -174,12 +286,14 @@ if ($detail === false) {
     dxFail("cannot write $base.detail.csv (it may exist already)");
 }
 chmod($base . '.detail.csv', 0600);
-fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems'], ',', '"', '');
+fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments'], ',', '"', '');
 
 $n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
 $byReason = [];
 $byExam = [];
 $byCptCode = [];
+$byReasonStatus = [];
+$byOther = [];
 while (($line = fgets($handle)) !== false) {
     $n['records']++;
     $f = [];
@@ -220,22 +334,32 @@ while (($line = fgets($handle)) !== false) {
         continue;
     }
     $n['fail']++;
+    [$status, $paid, $carcs] = dxcRemitStatus($remits, substr($f['key'], 0, 8), $f['dos'], $f['cpt']);
     foreach ($why as $w) {
         $reason = preg_replace('/ \(.*\)$/', '', $w);
         $byReason[$reason] = ($byReason[$reason] ?? 0) + 1;
+        if ($status !== '') {
+            $byReasonStatus[$reason][$status] = ($byReasonStatus[$reason][$status] ?? 0) + 1;
+        }
     }
     if ($exam !== null && in_array('no code on the Medicare exam list', $why, true)) {
         $byExam[$exam['name']]['failed'] = ($byExam[$exam['name']]['failed'] ?? 0) + 1;
-        $key = $f['cpt'] . ' ' . implode('+', $codes);
+        $key = $f['cpt'] . ' ' . implode('+', $codes) . ($status === '' ? '' : " [$status" . ($carcs === '' ? '' : " $carcs") . ']');
         $byCptCode[$key] = ($byCptCode[$key] ?? 0) + 1;
     }
-    fputcsv($detail, [$f['key'], $f['visit'], $f['dos'], $f['cpt'], $f['paycode'], $class, $exam['name'] ?? '', implode(' ', $codes), implode('; ', $why)], ',', '"', '');
+    $other = array_values(array_filter($why, static fn (string $w): bool => $w !== 'no code on the Medicare exam list'));
+    if ($other !== []) {
+        $key = $f['cpt'] . ' ' . implode('+', $codes) . ': ' . implode('; ', $other) . ($status === '' ? '' : " [$status" . ($carcs === '' ? '' : " $carcs") . ']');
+        $byOther[$key] = ($byOther[$key] ?? 0) + 1;
+    }
+    fputcsv($detail, [$f['key'], $f['visit'], $f['dos'], $f['cpt'], $f['paycode'], $class, $exam['name'] ?? '', implode(' ', $codes), implode('; ', $why), $status, $paid, $carcs], ',', '"', '');
 }
 fclose($handle);
 fclose($detail);
 
 arsort($byReason);
 arsort($byCptCode);
+arsort($byOther);
 ksort($byExam);
 $out = [
     sprintf('dx_check_coded %s: %s %s, dates %s-%s, lists made %s%s', date('Y-m-d H:i'), $options['layout'], basename($positional[0]), $options['from'], $options['to'], $lists['made'], $valid === null ? '' : ', valid-code list on'),
@@ -245,7 +369,8 @@ $out = [
     'failed, by reason (a charge can have more than one):',
 ];
 foreach ($byReason as $reason => $count) {
-    $out[] = sprintf('  %6d  %s', $count, $reason);
+    $s = $byReasonStatus[$reason] ?? [];
+    $out[] = sprintf('  %6d  %s', $count, $reason) . ($remits === null ? '' : sprintf('  (paid %d, taken back %d, denied %d, no remit %d)', $s['paid'] ?? 0, $s['taken back'] ?? 0, $s['denied'] ?? 0, $s['no remit'] ?? 0));
 }
 $out[] = '';
 $out[] = 'Medicare-class charges on an exam list: checked / no code on the list';
@@ -253,8 +378,13 @@ foreach ($byExam as $name => $c) {
     $out[] = sprintf('  %-16s %6d / %d', $name, $c['checked'] ?? 0, $c['failed'] ?? 0);
 }
 $out[] = '';
-$out[] = 'no code on the Medicare exam list, by CPT and codes (most first):';
+$out[] = 'no code on the Medicare exam list, by CPT and codes (most first)' . ($remits === null ? ':' : ', [what the remits say]:');
 foreach ($byCptCode as $key => $count) {
+    $out[] = sprintf('  %6d  %s', $count, $key);
+}
+$out[] = '';
+$out[] = 'the other reasons, by CPT and codes (most first)' . ($remits === null ? ':' : ', [what the remits say]:');
+foreach ($byOther as $key => $count) {
     $out[] = sprintf('  %6d  %s', $count, $key);
 }
 file_put_contents($base . '.summary.txt', implode("\n", $out) . "\n");
