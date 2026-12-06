@@ -4,10 +4,13 @@
  * Check the diagnoses already on Rutland charges against the coders' workbook lists: what
  * the workbook check would have stopped, had the codes a coder typed in xxx003c gone through
  * it. Reads no reports and sends nothing; runs on the billing server, where the unload is.
- *   php dx_check_coded.php CHARCUR --lists gifford-dx-lists.json --from YYYYMMDD --to YYYYMMDD
- *           [--valid icd10_valid.txt] [--out NAME]
- * CHARCUR is the charcur unload (`vutil -unl -t`, the copybook's layout). Every charge in the
- * dates with a diagnosis is checked, as it was billed:
+ *   php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile]
+ *           [--from YYYYMMDD --to YYYYMMDD] [--valid icd10_valid.txt] [--out NAME]
+ * UNLOAD is a `vutil -unl -t` unload of charcur (the default) or, with --layout charfile, of
+ * the day's charfile before it is billed (rri-dx-check, from RRI-254). Without --from and
+ * --to every record is taken. Quality-data G-code lines (measure 364/405 and the like) are
+ * left out: their diagnosis only rides along. Every other charge in the dates with a
+ * diagnosis is checked, as it is billed:
  *   - Medicare, Railroad Medicare and Medicare Advantage primary (rriPayerClass()): when the
  *     workbook has the CPT, at least one of the charge's codes is on the exam's list (a code
  *     limited to some of the exam's CPT codes counts only for those), and the exam's rules
@@ -17,7 +20,7 @@
  *   - with --valid: every code is in the valid-code list.
  * The once-per-lifetime rule needs the patient's history and is not checked.
  * It writes, in the current directory (--out names the files, default rri-dx-check-<time>):
- *   NAME.detail.csv    one line per charge that fails (PATIENT DATA: charcur key, visit, date)
+ *   NAME.detail.csv    one line per charge that fails (PATIENT DATA: record key, visit, date)
  *   NAME.summary.txt   counts by exam, CPT, reason and code: codes only, the file to copy out
  */
 
@@ -25,10 +28,16 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/dx_rri.php';
 
-/** Columns of the charcur unload (start, length), from copylib/rri/charcur.cpy. */
-const DXC_CHARCUR = [
-    'key' => [0, 11], 'dx1' => [26, 7], 'cpt' => [37, 5], 'paycode' => [61, 3], 'dos' => [83, 8],
-    'dx2' => [108, 7], 'dx3' => [115, 7], 'dx4' => [133, 7], 'visit' => [144, 7],
+/** Columns of the unloads (start, length), from copylib/rri/charcur.cpy and charfile.cpy. */
+const DXC_LAYOUTS = [
+    'charcur' => [
+        'key' => [0, 11], 'dx1' => [26, 7], 'cpt' => [37, 5], 'paycode' => [61, 3], 'dos' => [83, 8],
+        'dx2' => [108, 7], 'dx3' => [115, 7], 'dx4' => [133, 7], 'visit' => [144, 7],
+    ],
+    'charfile' => [
+        'key' => [0, 11], 'dx1' => [26, 7], 'cpt' => [37, 5], 'paycode' => [61, 3], 'dos' => [107, 8],
+        'dx2' => [129, 7], 'dx3' => [136, 7], 'dx4' => [162, 7], 'visit' => [175, 7],
+    ],
 ];
 
 /**
@@ -136,9 +145,16 @@ function dxcProblems(array $codes, string $cpt, string $payerClass, array $lists
 }
 
 [$positional, $options] = dxArgs(array_slice($argv, 1), []);
-if (count($positional) !== 1 || !isset($options['from'], $options['to'], $options['lists'])) {
-    dxFail('usage: php dx_check_coded.php CHARCUR --lists gifford-dx-lists.json --from YYYYMMDD --to YYYYMMDD [--valid F] [--out NAME]');
+if (count($positional) !== 1 || !isset($options['lists'])) {
+    dxFail('usage: php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile] [--from YYYYMMDD --to YYYYMMDD] [--valid F] [--out NAME]');
 }
+$options['layout'] ??= 'charcur';
+if (!isset(DXC_LAYOUTS[$options['layout']])) {
+    dxFail('--layout is charcur or charfile');
+}
+$layout = DXC_LAYOUTS[$options['layout']];
+$options['from'] ??= '00000000';
+$options['to'] ??= '99999999';
 foreach (['from', 'to'] as $name) {
     if (preg_match('/^\d{8}$/', $options[$name]) !== 1) {
         dxFail("--$name is a date, YYYYMMDD");
@@ -158,22 +174,26 @@ if ($detail === false) {
     dxFail("cannot write $base.detail.csv (it may exist already)");
 }
 chmod($base . '.detail.csv', 0600);
-fputcsv($detail, ['charcur key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems'], ',', '"', '');
+fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems'], ',', '"', '');
 
-$n = ['records' => 0, 'in the dates' => 0, 'no diagnosis' => 0, 'checked' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
+$n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
 $byReason = [];
 $byExam = [];
 $byCptCode = [];
 while (($line = fgets($handle)) !== false) {
     $n['records']++;
     $f = [];
-    foreach (DXC_CHARCUR as $name => [$start, $length]) {
+    foreach ($layout as $name => [$start, $length]) {
         $f[$name] = trim(substr(rtrim($line, "\r\n"), $start, $length));
     }
     if (preg_match('/^\d{8}$/', $f['dos']) !== 1 || $f['dos'] < $options['from'] || $f['dos'] > $options['to']) {
         continue;
     }
     $n['in the dates']++;
+    if (preg_match('/^G\d{4}$/', $f['cpt']) === 1) {
+        $n['quality G-code line']++;
+        continue;
+    }
     $codes = [];
     foreach ([$f['dx1'], $f['dx2'], $f['dx3'], $f['dx4']] as $dx) {
         $dx = $dx === '0000000' ? '' : str_replace('.', '', dxNorm($dx));
@@ -218,7 +238,7 @@ arsort($byReason);
 arsort($byCptCode);
 ksort($byExam);
 $out = [
-    sprintf('dx_check_coded %s: charcur %s, dates %s-%s, lists made %s%s', date('Y-m-d H:i'), basename($positional[0]), $options['from'], $options['to'], $lists['made'], $valid === null ? '' : ', valid-code list on'),
+    sprintf('dx_check_coded %s: %s %s, dates %s-%s, lists made %s%s', date('Y-m-d H:i'), $options['layout'], basename($positional[0]), $options['from'], $options['to'], $lists['made'], $valid === null ? '' : ', valid-code list on'),
     '',
     'charges: ' . implode(', ', array_map(static fn (string $k, int $v): string => "$k $v", array_keys($n), $n)),
     '',

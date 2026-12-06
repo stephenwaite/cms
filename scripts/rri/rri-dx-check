@@ -1,0 +1,43 @@
+#!/bin/bash
+# rri-dx-check - before the day's charges bill, list the ones in charfile whose
+# diagnoses fail the coders' workbook lists: no code on the Medicare exam list
+# (Medicare, Railroad Medicare, Medicare Advantage primary), a first code that
+# cannot be primary, an unspecified first code on Vermont Medicaid, an exam
+# rule not met (AAA screening: Z13.6 and a risk code). RRI-254 runs it after
+# rrr-254 makes charfile:
+#   rri-dx-check charfile
+# reads only: charfile is unloaded to a temporary folder and nothing in
+# /home/rri is changed. never stops the load: when the unload, the lists file
+# or php fails it says so and exits 0. what fails is listed with li and kept
+# as filedxcheck-MMDDYY-HHMMSS (patient data, like the other tracking files).
+# the lists are the 2400 Fees > Gifford Dx Lists export:
+#   sudo RRI=1 bash cms-2400-gifford-dx-lists.sh
+set -u
+
+file=${1:-charfile}
+PHP_DIR=${PHP_DIR:-/home/stee/src/cms/php/rri}
+LISTS=${LISTS:-/home/rri/gifford-dx-lists.json}
+
+skip() { echo "rri-dx-check: $1, dx check skipped"; exit 0; }
+[ -s "$file" ] || skip "no $file"
+[ -r "$LISTS" ] || skip "cannot read $LISTS"
+[ -r "$PHP_DIR/dx_check_coded.php" ] || skip "no $PHP_DIR/dx_check_coded.php"
+
+tmp=$(mktemp -d) || skip "no temporary folder"
+trap 'rm -rf "$tmp"' EXIT
+vutil -unl -t "$file" "$tmp/flat" > /dev/null 2>&1 || skip "could not unload $file"
+(cd "$tmp" && php "$PHP_DIR/dx_check_coded.php" flat --layout charfile --lists "$LISTS" --out check) \
+    || skip "dx_check_coded.php failed"
+
+fails=$(($(wc -l < "$tmp/check.detail.csv") - 1))
+if [ "$fails" -gt 0 ]; then
+    out=filedxcheck-$(date +%m%d%y-%H%M%S)
+    cp "$tmp/check.detail.csv" "$out"
+    echo
+    echo "dx check: $fails charge(s) fail the workbook lists, fix them before the claims go out"
+    li "$out"
+    echo
+else
+    echo "dx check: every charge passes the workbook lists"
+fi
+exit 0
