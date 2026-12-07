@@ -822,6 +822,15 @@ function dxSupports(array $exam, string $code): bool
 const DX_OR_LOCATION = 'GMC.OR';
 
 /**
+ * Whether a payer class is held to the Medicare exam lists: Medicare, Medicare Advantage and
+ * VA Community Care, which follows Medicare's rules.
+ */
+function dxMedicareRules(string $payerClass): bool
+{
+    return in_array($payerClass, ['medicare', 'medicare advantage', 'va ccn'], true);
+}
+
+/**
  * What is wrong with posting these codes, by the workbook's checks; [] when nothing is.
  *
  * @param list<string> $codes in claim order, not empty
@@ -845,7 +854,7 @@ function dxCodeProblems(array $codes, array $cpts, string $payerClass, ?array $v
     }
     $exam = dxExamFor($lists, $cpts);
     if (
-        $exam !== null && str_starts_with($payerClass, 'medicare')
+        $exam !== null && dxMedicareRules($payerClass)
         && array_filter($codes, static fn (string $c): bool => dxSupports($exam, $c)) === []
     ) {
         $why[] = 'no code on the Medicare exam list';
