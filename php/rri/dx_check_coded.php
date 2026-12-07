@@ -20,7 +20,7 @@
  *   - Vermont Medicaid primary: the first code is not on the unspecified list;
  *   - with --valid: every code is in the valid-code list.
  * The once-per-lifetime rule needs the patient's history and is not checked. A charge billed
- * with GA or GZ (the denial is expected: RRI-254 puts GA on Medicare's 75571s) is not held to
+ * with GA, GY or GZ (the denial is expected: Medicare's 75571s go out with GY) is not held to
  * the exam list or its rules.
  * --remits takes unloads of the 835 detail files iedidetl writes (copylib/rri/caredetl.cpy,
  * 278 bytes: /home/rri/caredetl for Medicare, /home/rri/iedidetl for the others), comma
@@ -253,7 +253,7 @@ function dxcSupports(array $exam, string $code, string $cpt): bool
  * @param array<string, mixed> $lists from dxLoadLists()
  * @param array<string, array<string, mixed>> $exams from dxcExamsByCpt()
  * @param ?array<string, true> $valid
- * @param bool $denialExpected billed with GA or GZ: the exam list and its rules are not checked
+ * @param bool $denialExpected billed with GA, GY or GZ: the exam list and its rules are not checked
  * @return list<string>
  */
 function dxcProblems(array $codes, string $cpt, string $payerClass, array $lists, array $exams, ?array $valid, bool $denialExpected = false): array
@@ -319,7 +319,7 @@ if ($detail === false) {
 chmod($base . '.detail.csv', 0600);
 fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments', 'remit modifiers'], ',', '"', '');
 
-$n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GZ (denial expected)' => 0, 'medicare by its remit' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
+$n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GY/GZ (denial expected)' => 0, 'medicare by its remit' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
 $byReason = [];
 $byExam = [];
 $byCptCode = [];
@@ -370,9 +370,9 @@ while (($line = fgets($handle)) !== false) {
         $coverage[$class][str_starts_with($found, 'no remit') ? $found : 'found']
             = ($coverage[$class][str_starts_with($found, 'no remit') ? $found : 'found'] ?? 0) + 1;
     }
-    $expected = array_intersect(str_split(str_pad($f['mods'], 8), 2), ['GA', 'GZ']) !== [];
+    $expected = array_intersect(str_split(str_pad($f['mods'], 8), 2), ['GA', 'GY', 'GZ']) !== [];
     if ($expected) {
-        $n['GA/GZ (denial expected)']++;
+        $n['GA/GY/GZ (denial expected)']++;
     }
     $why = dxcProblems($codes, $f['cpt'], $class, $lists, $exams, $valid, $expected);
     if ($why === []) {
