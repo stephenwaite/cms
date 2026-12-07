@@ -162,11 +162,18 @@ total=$(wc -l ciag | awk '{ print $1 }')
 /home/stee/src/cms/scripts/rri/rri-measure-suggest || echo "rri-measure-suggest failed"
 
 # the diagnoses read from the reports, put on the charges it is sure of (rri-dx-autocode),
-# for the coders to review in rri-2d before xxx003c. off unless /home/rri/dx-autocode.on
-# exists: touch it to turn the step on, rm it to turn it off.
+# for the coders to review in rri-2d before xxx003c. asked on each load, and not at all
+# unless /home/rri/dx-autocode.on exists: touch it to turn the step on, rm it to turn it off.
+# it can be run later by hand, before coding starts: rri-dx-autocode
 DX_AUTOCODE_ON=/home/rri/dx-autocode.on
 if [ -e "$DX_AUTOCODE_ON" ]; then
-    /home/stee/src/cms/scripts/rri/rri-dx-autocode || echo "rri-dx-autocode failed"
+    echo
+    read -r -p "code diagnoses from the reports now? Enter = yes, n = skip: " dx_answer
+    if [[ ! $dx_answer =~ ^[nN] ]]; then
+        /home/stee/src/cms/scripts/rri/rri-dx-autocode || echo "rri-dx-autocode failed"
+    else
+        echo "not coded from the reports this load"
+    fi
 fi
 
 # the lists the coders review: every cobol program that displays clears the
