@@ -22,7 +22,8 @@
  * the clinical line and admitting diagnosis when the report alone gave no codeable reason).
  * No names, numbers or dates are sent. A charge is written out when it has exactly one
  * report, the first code is high confidence and the codes pass the checks of the coders'
- * workbook (--lists; --valid adds the valid-code list). Any other charge is left out and
+ * workbook (--lists; --valid adds the valid-code list). It is written with the first code and
+ * a second only when that one is high confidence too (rriDxPosting()). Any other charge is left out and
  * stays with the coder in xxx003c; one with no report yet, or whose request failed, is tried
  * again by the next run.
  *
@@ -132,11 +133,13 @@ foreach ($charges as $i => $c) {
                 $results[sprintf('c%05d', $i)]['codes'],
                 $d['codes']
             ),
+            'posts' => array_column($d['posts'] ?? [], 0),
             'decision' => $d['decision'], 'why' => $d['why'],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     }
     if ($d['decision'] === 'autocode') {
-        $out .= $c['key'] . rriCharnewDx($d['codes'][0][0]) . (isset($d['codes'][1]) ? rriCharnewDx($d['codes'][1][0]) : str_repeat(' ', 7)) . "\n";
+        $posts = $d['posts'] ?? [];
+        $out .= $c['key'] . rriCharnewDx($posts[0][0]) . (isset($posts[1]) ? rriCharnewDx($posts[1][0]) : str_repeat(' ', 7)) . "\n";
     }
 }
 if ($keep !== null) {

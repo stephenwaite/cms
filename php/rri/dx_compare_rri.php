@@ -202,7 +202,8 @@ function dxrWriteOutputs(string $base, array $charges, array $decided, array $le
     $rows = [];
     foreach ($charges as $i => $c) {
         $d = $decided[$i];
-        $suggested = array_column($d['codes'], 0);
+        // What would post for a charge coded from the report; all the model gave otherwise.
+        $suggested = array_column($d['decision'] === 'autocode' ? ($d['posts'] ?? $d['codes']) : $d['codes'], 0);
         $rows[] = $c + $d + [
             'class' => in_array($d['decision'], ['autocode', 'coder'], true) ? dxClassify($c['coder'], $suggested) : '',
             'payer' => rriPayerClass($c['paycode']),
