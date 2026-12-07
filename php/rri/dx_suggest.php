@@ -734,11 +734,16 @@ function dxClassify(array $gifford, array $suggested): string
 }
 
 /**
- * Gifford's primary payer mnemonic as medicaid, medicare, medicare advantage or other.
+ * Gifford's primary payer mnemonic as medicaid, medicare, medicare advantage, va ccn or other.
+ * The charge file has no payer ID, so VA Community Care is told by Gifford's mnemonic for it,
+ * VACHOICE (the 2400 module tells it by the mapped company's payer ID, VACCN).
  */
 function dxPayerClass(string $mnemonic): string
 {
     $m = strtoupper($mnemonic);
+    if ($m === 'VACHOICE') {
+        return 'va ccn';
+    }
     if (str_starts_with($m, 'MCD')) {
         return 'medicaid';
     }
