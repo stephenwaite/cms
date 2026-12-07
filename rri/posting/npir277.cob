@@ -216,6 +216,8 @@
            05 T-MM  PIC 99.
            05 T-DD  PIC 99.
        01  PROV-1 PIC X(10).
+      *    dashes in the claim id: an openemr claim (pid-encounter)
+       01  DASH-CNT PIC 99.
        01  PROV-2 PIC X(10).
        01  PROV-FED PIC X(9).
        01  PROV-LEG PIC X(6).
@@ -358,6 +360,12 @@
            move space to dtp01
            unstring dtp-tab(x) delimited by "*" into
              dtp-0 dtp-1 dtp-2 dtp-3
+
+      *    an openemr claim (pid-encounter) is not in garfile:
+      *    npi277oe reports it (pet-277, iedi-pet-277)
+           MOVE 0 TO DASH-CNT
+           INSPECT TRN-2 TALLYING DASH-CNT FOR ALL "-"
+           IF DASH-CNT > 0 GO TO XX1-EXIT.
 
            MOVE TRN-2(1:8) TO G-GARNO
            READ GARFILE INVALID DISPLAY TRN-2 " BAD GARNO"

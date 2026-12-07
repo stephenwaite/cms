@@ -203,6 +203,10 @@
            05 T-MM  PIC 99.
            05 T-DD  PIC 99.
        01  PROV-1 PIC X(10).
+      *    OEONLY=1 in the environment: report openemr claims only
+      *    (pid-encounter), where npir277 reports the cobol ones
+       01  OE-ONLY PIC X.
+       01  DASH-CNT PIC 99.
        01  PROV-2 PIC X(10).
        01  PROV-FED PIC X(9).
        01  PROV-LEG PIC X(6).
@@ -245,6 +249,8 @@
            OPEN INPUT FILEIN CSCFILE CSCCFILE GARFILE
            CHARCUR PARMFILE.
            OPEN OUTPUT FILEOUT1 FILEOUT2 FILEOUT3.
+           MOVE SPACE TO OE-ONLY
+           ACCEPT OE-ONLY FROM ENVIRONMENT "OEONLY".
 
            READ PARMFILE AT END GO TO P99.
            write fileout301 from parmfile01 after page.
@@ -314,6 +320,13 @@
            UNSTRING STC-1 DELIMITED BY ":" INTO CODE1 CODE2 CODE3
 
            IF STC-3 NOT = "U " GO TO XX1-EXIT.
+
+           IF OE-ONLY = "1"
+             MOVE 0 TO DASH-CNT
+             INSPECT TRN-2 TALLYING DASH-CNT FOR ALL "-"
+             IF DASH-CNT = 0 GO TO XX1-EXIT
+             END-IF
+           END-IF.
 
            IF CODE1 = "A3" AND CODE2 = "21 "
              UNSTRING STC-10 DELIMiTED BY ":" INTO CODE1 CODE2 CODE3
