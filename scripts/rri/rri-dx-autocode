@@ -35,8 +35,8 @@
 cd /home/rri || exit 1
 # the last step rewrites charnew records: not while a coder has xxx003c or
 # the review open (an open xxx003c also keeps reading the worklist it started
-# with).
-if pgrep -f 'xxx003c.acu|dxa003.acu' > /dev/null; then
+# with). DRY=1 only reads charnew, so it runs anyway.
+if [ "${DRY:-}" != 1 ] && pgrep -f 'xxx003c.acu|dxa003.acu' > /dev/null; then
     echo "xxx003c or the review (dxa003) is open, not run:"
     pgrep -af 'xxx003c.acu|dxa003.acu'
     exit 1
@@ -85,7 +85,8 @@ show_wait() {
     return "${PIPESTATUS[0]}"
 }
 
-PHP_DIR=/home/stee/src/cms/php/rri
+# PHP_DIR names another checkout's php/rri (one not yet merged to master)
+PHP_DIR=${PHP_DIR:-/home/stee/src/cms/php/rri}
 stamp=$(date +%Y%m%d%H%M%S)
 
 S30=charnew; S35=garfile; S40=dx-extract; S45=dx-charges
