@@ -1,4 +1,18 @@
 #!/bin/bash
+# the charges rri-dx-autocode coded from the reports come up for review first (rri-dx-review,
+# dxa003), when /home/rri/dx-autocode.on exists and any are waiting (CD-AUTO "A", byte 182 of
+# a charnew record); then xxx003c, which passes over them.
+if [ -e /home/rri/dx-autocode.on ]; then
+    tmpdx=$(mktemp -d)
+    if vutil -unl -t charnew "$tmpdx/charnew" > /dev/null 2>&1; then
+        waiting=$(cut -c182 "$tmpdx/charnew" | grep -c '^A' || true)
+        if [ "$waiting" -gt 0 ]; then
+            echo "$waiting charges coded from the reports to review first (Enter keeps, C changes, U uncodes)"
+            /home/stee/src/cms/scripts/rri/rri-dx-review
+        fi
+    fi
+    rm -rf "$tmpdx"
+fi
 
 export S25=/home/sidw/xdiag10to9
 export S30=charnew 
