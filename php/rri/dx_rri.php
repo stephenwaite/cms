@@ -129,6 +129,28 @@ function rriDxWhyCoder(array $suggested, string $cpt, string $paycode, ?array $v
 }
 
 /**
+ * The codes an auto-coded charge posts with: the first code (dxDecide() wants it high
+ * confidence), then the others the model was also sure of, high confidence, at most two in all
+ * (charnew keeps CD-DIAG and CD-DX2). A medium or low second code is left off the claim
+ * (Stephen, 2026-12-07: a low R91.8 behind a high R06.02 on a 71045); the saved answer keeps
+ * it. Chosen before the checks, so they check what posts.
+ *
+ * @param list<array{string, string}> $codes [code, confidence], in the model's order
+ * @return list<array{string, string}>
+ */
+function rriDxPosting(array $codes): array
+{
+    $posting = array_slice($codes, 0, 1);
+    foreach (array_slice($codes, 1) as $code) {
+        if (count($posting) < 2 && $code[1] === 'high') {
+            $posting[] = $code;
+        }
+    }
+
+    return $posting;
+}
+
+/**
  * Read the report of each charge and decide.
  *
  * @param list<array<string, mixed>> $charges each with acct, visit, dos, cpt, paycode,
@@ -138,10 +160,12 @@ function rriDxWhyCoder(array $suggested, string $cpt, string $paycode, ?array $v
  * @param ?array<string, true> $valid
  * @param array<string, list<array{string, string}>> $saved answers kept from earlier runs, by
  *        rriChargeId(): those charges are decided from them and nothing is fetched or sent
- * @return array<int, array{decision: string, why: list<string>, codes: list<array{string, string}>, asked: bool}>
+ * @return array<int, array{decision: string, why: list<string>, codes: list<array{string, string}>, posts?: list<array{string, string}>, asked: bool}>
  *         by the charge's index. decision is autocode, coder, no report (none yet, or more
- *         than one) or failed (the request did; asked again by the next run). asked is true
- *         when the answer came from a request of this run.
+ *         than one) or failed (the request did; asked again by the next run). codes are all
+ *         the model gave; posts (when it answered) are the ones a charge coded from the report
+ *         posts with (rriDxPosting()). asked is true when the answer came from a request of
+ *         this run.
  */
 function rriDxDecideAll(
     array $charges,
@@ -222,8 +246,9 @@ function rriDxDecideAll(
             $decided[$i] = ['decision' => 'coder', 'why' => ['a code is not shaped like ICD-10-CM'], 'codes' => $codes[$i], 'asked' => $asked];
             continue;
         }
-        $why = rriDxWhyCoder($codes[$i], $c['cpt'], $c['paycode'], $valid, $lists);
-        $decided[$i] = ['decision' => $why === [] ? 'autocode' : 'coder', 'why' => $why, 'codes' => $codes[$i], 'asked' => $asked];
+        $posting = rriDxPosting($codes[$i]);
+        $why = rriDxWhyCoder($posting, $c['cpt'], $c['paycode'], $valid, $lists);
+        $decided[$i] = ['decision' => $why === [] ? 'autocode' : 'coder', 'why' => $why, 'codes' => $codes[$i], 'posts' => $posting, 'asked' => $asked];
     }
     ksort($decided);
 
