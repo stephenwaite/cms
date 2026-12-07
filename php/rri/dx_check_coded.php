@@ -27,7 +27,8 @@
  * separated, and says for each failing charge what came back for its account, date of
  * service and CPT: paid (the sum of the remit lines, takebacks included), taken back (paid
  * once, then recouped to nothing), denied (remit lines that never paid, with their
- * adjustment reason codes) or no remit.
+ * adjustment reason codes), deductible (nothing paid, the allowed amount went to the
+ * deductible: PR-1) or no remit; with the modifiers the payer processed the line with.
  * --medicare-remits takes the unload of caredetl, Medicare's own 835 detail: it is read as one
  * of the remit files, and a charge it has a line for counts as Medicare's for the exam list
  * whatever its paycode says now. charcur's paycode is the payer billed now, not the primary:
@@ -56,7 +57,7 @@ const DXC_LAYOUTS = [
 ];
 
 /** Columns of an iedidetl / caredetl unload (start, length), from copylib/rri/caredetl.cpy. */
-const DXC_REMIT = ['garno' => [0, 8], 'dos' => [8, 8], 'cpt' => [16, 5], 'paydate' => [25, 8], 'paid' => [88, 6]];
+const DXC_REMIT = ['garno' => [0, 8], 'dos' => [8, 8], 'cpt' => [16, 5], 'mods' => [21, 4], 'paydate' => [25, 8], 'paid' => [88, 6]];
 /** The six adjustments: group (CO, PR, OA, PI) and reason code, 13 bytes each from byte 145. */
 const DXC_REMIT_ADJ = [145, 13];
 
@@ -91,7 +92,7 @@ function dxcAmount(string $zoned): float
  *
  * @param list<string> $paths
  * @param list<string> $medicarePaths Medicare's own 835 detail (caredetl): its lines also mark the charge as Medicare's
- * @return array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, last: string}>
+ * @return array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, mods: array<string, true>, last: string}>
  */
 function dxcLoadRemits(array $paths, array $medicarePaths = []): array
 {
@@ -114,7 +115,12 @@ function dxcLoadRemits(array $paths, array $medicarePaths = []): array
             }
             $lines++;
             $key = trim($f['garno']) . '|' . $f['dos'] . '|' . trim($f['cpt']);
-            $r = $remits[$key] ?? ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
+            $r = $remits[$key] ?? ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'mods' => [], 'last' => ''];
+            foreach (str_split($f['mods'], 2) as $mod) {
+                if (trim($mod) !== '') {
+                    $r['mods'][trim($mod)] = true;
+                }
+            }
             $r['lines']++;
             $amount = dxcAmount($f['paid']);
             $r['paid'] += $amount;
@@ -130,10 +136,10 @@ function dxcLoadRemits(array $paths, array $medicarePaths = []): array
             }
             $remits[$key] = $r;
             if ($medicare) {
-                $remits['mcr|' . $key] = ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
+                $remits['mcr|' . $key] = ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'mods' => [], 'last' => ''];
             }
-            $remits['day|' . trim($f['garno']) . '|' . $f['dos']] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
-            $remits['cpt|' . trim($f['garno']) . '|' . trim($f['cpt'])] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
+            $remits['day|' . trim($f['garno']) . '|' . $f['dos']] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'mods' => [], 'last' => ''];
+            $remits['cpt|' . trim($f['garno']) . '|' . trim($f['cpt'])] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'mods' => [], 'last' => ''];
         }
         fclose($handle);
         fwrite(STDERR, sprintf("%s: %d remit lines\n", basename($path), $lines));
@@ -145,13 +151,13 @@ function dxcLoadRemits(array $paths, array $medicarePaths = []): array
 /**
  * paid, denied or no remit, and the detail for the file.
  *
- * @param ?array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, last: string}> $remits
- * @return array{string, string, string}
+ * @param ?array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, mods: array<string, true>, last: string}> $remits
+ * @return array{string, string, string, string}
  */
 function dxcRemitStatus(?array $remits, string $garno, string $dos, string $cpt): array
 {
     if ($remits === null) {
-        return ['', '', ''];
+        return ['', '', '', ''];
     }
     $r = $remits[$garno . '|' . $dos . '|' . $cpt] ?? null;
     if ($r === null) {
@@ -161,16 +167,17 @@ function dxcRemitStatus(?array $remits, string $garno, string $dos, string $cpt)
             default => 'no remit',
         };
 
-        return [$near, '', ''];
+        return [$near, '', '', ''];
     }
 
     $status = match (true) {
         $r['paid'] > 0.004 => 'paid',
         $r['ever'] => 'taken back',
+        isset($r['carcs']['PR-1']) => 'deductible',
         default => 'denied',
     };
 
-    return [$status, sprintf('%.2f', $r['paid']), implode(' ', array_keys($r['carcs']))];
+    return [$status, sprintf('%.2f', $r['paid']), implode(' ', array_keys($r['carcs'])), implode(' ', array_keys($r['mods']))];
 }
 
 /**
@@ -310,7 +317,7 @@ if ($detail === false) {
     dxFail("cannot write $base.detail.csv (it may exist already)");
 }
 chmod($base . '.detail.csv', 0600);
-fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments'], ',', '"', '');
+fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments', 'remit modifiers'], ',', '"', '');
 
 $n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GZ (denial expected)' => 0, 'medicare by its remit' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
 $byReason = [];
@@ -372,7 +379,7 @@ while (($line = fgets($handle)) !== false) {
         continue;
     }
     $n['fail']++;
-    [$status, $paid, $carcs] = dxcRemitStatus($remits, substr($f['key'], 0, 8), $f['dos'], $f['cpt']);
+    [$status, $paid, $carcs, $remitMods] = dxcRemitStatus($remits, substr($f['key'], 0, 8), $f['dos'], $f['cpt']);
     foreach ($why as $w) {
         $reason = preg_replace('/ \(.*\)$/', '', $w);
         $byReason[$reason] = ($byReason[$reason] ?? 0) + 1;
@@ -391,7 +398,7 @@ while (($line = fgets($handle)) !== false) {
         $key = $f['cpt'] . ' ' . implode('+', $codes) . ': ' . implode('; ', $other) . ($status === '' ? '' : " [$status" . ($carcs === '' ? '' : " $carcs") . ']');
         $byOther[$key] = ($byOther[$key] ?? 0) + 1;
     }
-    fputcsv($detail, [$f['key'], $f['visit'], $f['dos'], $f['cpt'], $f['paycode'], $class, $exam['name'] ?? '', implode(' ', $codes), implode('; ', $why), $status, $paid, $carcs], ',', '"', '');
+    fputcsv($detail, [$f['key'], $f['visit'], $f['dos'], $f['cpt'], $f['paycode'], $class, $exam['name'] ?? '', implode(' ', $codes), implode('; ', $why), $status, $paid, $carcs, $remitMods], ',', '"', '');
 }
 fclose($handle);
 fclose($detail);
@@ -409,7 +416,7 @@ $out = [
 ];
 foreach ($byReason as $reason => $count) {
     $s = $byReasonStatus[$reason] ?? [];
-    $out[] = sprintf('  %6d  %s', $count, $reason) . ($remits === null ? '' : sprintf('  (paid %d, taken back %d, denied %d, no remit %d)', $s['paid'] ?? 0, $s['taken back'] ?? 0, $s['denied'] ?? 0, $s['no remit'] ?? 0));
+    $out[] = sprintf('  %6d  %s', $count, $reason) . ($remits === null ? '' : sprintf('  (paid %d, taken back %d, deductible %d, denied %d, no remit %d)', $s['paid'] ?? 0, $s['taken back'] ?? 0, $s['deductible'] ?? 0, $s['denied'] ?? 0, $s['no remit'] ?? 0));
 }
 if ($remits !== null) {
     $out[] = '';
