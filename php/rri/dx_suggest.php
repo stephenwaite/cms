@@ -734,11 +734,16 @@ function dxClassify(array $gifford, array $suggested): string
 }
 
 /**
- * Gifford's primary payer mnemonic as medicaid, medicare, medicare advantage or other.
+ * Gifford's primary payer mnemonic as medicaid, medicare, medicare advantage, va ccn or other.
+ * The charge file has no payer ID, so VA Community Care is told by Gifford's mnemonic for it,
+ * VACHOICE (the 2400 module tells it by the mapped company's payer ID, VACCN).
  */
 function dxPayerClass(string $mnemonic): string
 {
     $m = strtoupper($mnemonic);
+    if ($m === 'VACHOICE') {
+        return 'va ccn';
+    }
     if (str_starts_with($m, 'MCD')) {
         return 'medicaid';
     }
@@ -780,7 +785,8 @@ function dxLoadLists(string $path): array
 }
 
 /**
- * The workbook's exam for these CPT codes, if it has one.
+ * The workbook's exam for these CPT codes, if it has one, with the CPT code it was found by
+ * under 'cpt' (a code can be limited to some of the exam's CPT codes: dxSupports()).
  *
  * @param array<string, mixed> $lists
  * @param list<string> $cpts
@@ -790,7 +796,7 @@ function dxExamFor(array $lists, array $cpts): ?array
 {
     foreach ($cpts as $cpt) {
         if (isset($lists['by_cpt']['c' . $cpt])) {
-            return $lists['by_cpt']['c' . $cpt];
+            return ['cpt' => (string) $cpt] + $lists['by_cpt']['c' . $cpt];
         }
     }
 
@@ -799,18 +805,27 @@ function dxExamFor(array $lists, array $cpts): ?array
 
 /**
  * Whether a code is on the exam's list. A range "E24.2 - E24.4" takes every code from the first
- * through any code under the last.
+ * through any code under the last. An entry the 2400 export limits to some of the exam's CPT
+ * codes ('only', keyed by the code or "from-to") counts only for those, when the exam came
+ * from dxExamFor() with the CPT code it was found by.
  *
  * @param array<string, mixed> $exam
  */
 function dxSupports(array $exam, string $code): bool
 {
     $c = str_replace('.', '', $code);
-    if (isset($exam['set'][$c])) {
+    $cpt = (string) ($exam['cpt'] ?? '');
+    $only = is_array($exam['only'] ?? null) ? $exam['only'] : [];
+    $allowed = static fn (string $key): bool => $cpt === '' || !is_array($only[$key] ?? null)
+        || in_array($cpt, array_map('strval', $only[$key]), true);
+    if (isset($exam['set'][$c]) && $allowed($c)) {
         return true;
     }
     foreach ($exam['ranges'] as [$lo, $hi]) {
-        if (strcmp((string) $lo, $c) <= 0 && (strcmp($c, (string) $hi) <= 0 || str_starts_with($c, (string) $hi))) {
+        if (
+            strcmp((string) $lo, $c) <= 0 && (strcmp($c, (string) $hi) <= 0 || str_starts_with($c, (string) $hi))
+            && $allowed($lo . '-' . $hi)
+        ) {
             return true;
         }
     }
@@ -820,6 +835,15 @@ function dxSupports(array $exam, string $code): bool
 
 /** Studies at this location are films taken during surgery: Gifford's diagnosis is the surgical one. */
 const DX_OR_LOCATION = 'GMC.OR';
+
+/**
+ * Whether a payer class is held to the Medicare exam lists: Medicare, Medicare Advantage and
+ * VA Community Care, which follows Medicare's rules.
+ */
+function dxMedicareRules(string $payerClass): bool
+{
+    return in_array($payerClass, ['medicare', 'medicare advantage', 'va ccn'], true);
+}
 
 /**
  * What is wrong with posting these codes, by the workbook's checks; [] when nothing is.
@@ -844,11 +868,21 @@ function dxCodeProblems(array $codes, array $cpts, string $payerClass, ?array $v
         $why[] = 'first code is unspecified (Medicaid primary)';
     }
     $exam = dxExamFor($lists, $cpts);
-    if (
-        $exam !== null && str_starts_with($payerClass, 'medicare')
-        && array_filter($codes, static fn (string $c): bool => dxSupports($exam, $c)) === []
-    ) {
-        $why[] = 'no code on the Medicare exam list';
+    if ($exam !== null && dxMedicareRules($payerClass) && ($exam['not_enforced'] ?? false) !== true) {
+        if (array_filter($codes, static fn (string $c): bool => dxSupports($exam, $c)) === []) {
+            $why[] = 'no code on the Medicare exam list';
+        }
+        // The exam's rules on 2400's Dx Lists (AAA screening: Z13.6 and one of the risk codes).
+        $have = array_map($plain, $codes);
+        $requires = array_map('strval', is_array($exam['requires'] ?? null) ? $exam['requires'] : []);
+        $oneOf = array_map('strval', is_array($exam['requires_one_of'] ?? null) ? $exam['requires_one_of'] : []);
+        $missing = array_diff($requires, $have);
+        if ($missing !== []) {
+            $why[] = 'missing a required code (' . implode(' ', $missing) . ')';
+        }
+        if ($oneOf !== [] && array_intersect($oneOf, $have) === []) {
+            $why[] = 'none of the codes one of which is required';
+        }
     }
 
     return $why;

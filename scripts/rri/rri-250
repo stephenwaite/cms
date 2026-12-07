@@ -161,6 +161,14 @@ total=$(wc -l ciag | awk '{ print $1 }')
 # what the reports say for the quality measure questions, for xxx003c to show
 /home/stee/src/cms/scripts/rri/rri-measure-suggest || echo "rri-measure-suggest failed"
 
+# the diagnoses read from the reports, put on the charges it is sure of (rri-dx-autocode),
+# for the coders to review in rri-2d before xxx003c. off unless /home/rri/dx-autocode.on
+# exists: touch it to turn the step on, rm it to turn it off.
+DX_AUTOCODE_ON=/home/rri/dx-autocode.on
+if [ -e "$DX_AUTOCODE_ON" ]; then
+    /home/stee/src/cms/scripts/rri/rri-dx-autocode || echo "rri-dx-autocode failed"
+fi
+
 # the lists the coders review: every cobol program that displays clears the
 # screen when it starts, so what was shown above (and in rri-245 before this
 # script) is shown again here, last, and kept together in load-review-<stamp>.
@@ -225,6 +233,13 @@ show_credits() {
     show_review newgarno "new garnos"
     show_review fileaccins "accident ins charges"
     show_review file252 "special handling of 024 (cardio kid) and GG mod"
+    # what rri-dx-autocode did on this load (its files are newer than this load's ciag)
+    if [ -e "$DX_AUTOCODE_ON" ] && [ dx-php.out -nt ciag ]; then
+        echo
+        echo "== diagnoses coded from the reports (review them in rri-2d)"
+        cat dx-php.out
+        [ dx-report -nt ciag ] && tail -1 dx-report
+    fi
 } > "$review"
 if [ -s "$review" ]; then
     echo
