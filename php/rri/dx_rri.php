@@ -25,10 +25,12 @@ require_once __DIR__ . '/rri_reports.php';
 
 /**
  * The primary payer's code as the class the workbook's checks go by: medicare, medicare
- * advantage, medicaid or other. 003 is Medicare and 004 Vermont Medicaid; Railroad Medicare
- * and the Medicare Advantage plans are the other codes of xxx003c's call back mammogram rule
- * (both get the Medicare exam lists). The lists can be set (comma separated) in
- * RRI_MEDICARE_PAYCODES, RRI_MEDICARE_ADV_PAYCODES and RRI_MEDICAID_PAYCODES.
+ * advantage, va ccn, medicaid or other. 003 is Medicare and 004 Vermont Medicaid; Railroad
+ * Medicare and the Medicare Advantage plans are the other codes of xxx003c's call back
+ * mammogram rule. 225 is VA Community Care (Optum VA CCN): not a Medicare plan, but it follows
+ * Medicare's rules (Stephen, 2026-12-07). All but medicaid and other get the Medicare exam
+ * lists (dxMedicareRules()). The lists can be set (comma separated) in RRI_MEDICARE_PAYCODES,
+ * RRI_MEDICARE_ADV_PAYCODES, RRI_VA_CCN_PAYCODES and RRI_MEDICAID_PAYCODES.
  */
 function rriPayerClass(string $paycode): string
 {
@@ -37,7 +39,8 @@ function rriPayerClass(string $paycode): string
         $classes = [];
         foreach (
             [
-                'medicare advantage' => ['RRI_MEDICARE_ADV_PAYCODES', '028,074,079,141,200,225,245,270,409,663,697,868,912,998'],
+                'medicare advantage' => ['RRI_MEDICARE_ADV_PAYCODES', '028,074,079,141,200,245,270,409,663,697,868,912,998'],
+                'va ccn' => ['RRI_VA_CCN_PAYCODES', '225'],
                 'medicaid' => ['RRI_MEDICAID_PAYCODES', '004'],
                 'medicare' => ['RRI_MEDICARE_PAYCODES', '003'],
             ] as $class => [$name, $default]

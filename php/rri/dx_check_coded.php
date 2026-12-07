@@ -12,11 +12,11 @@
  * --to every record is taken. Quality-data G-code lines (measure 364/405 and the like) are
  * left out: their diagnosis only rides along. Every other charge in the dates with a
  * diagnosis is checked, as it is billed:
- *   - Medicare, Railroad Medicare and Medicare Advantage primary (rriPayerClass()): when the
- *     workbook has the CPT and the exam is not marked not enforced (Medicare pays without
- *     its list), at least one of the charge's codes is on the exam's list (a code limited to
- *     some of the exam's CPT codes counts only for those), and the exam's rules hold (every
- *     code of "requires", one of "requires_one_of");
+ *   - Medicare, Railroad Medicare, Medicare Advantage and VA CCN primary (rriPayerClass(),
+ *     dxMedicareRules()): when the workbook has the CPT and the exam is not marked not
+ *     enforced (Medicare pays without its list), at least one of the charge's codes is on
+ *     the exam's list (a code limited to some of the exam's CPT codes counts only for
+ *     those), and the exam's rules hold (every code of "requires", one of "requires_one_of");
  *   - any payer: the first code is not on the cannot-be-primary list;
  *   - Vermont Medicaid primary: the first code is not on the unspecified list;
  *   - with --valid: every code is in the valid-code list.
@@ -271,7 +271,7 @@ function dxcProblems(array $codes, string $cpt, string $payerClass, array $lists
         $why[] = 'first code is unspecified (Medicaid primary)';
     }
     $exam = $exams[$cpt] ?? null;
-    if ($exam !== null && str_starts_with($payerClass, 'medicare') && !$denialExpected && !$exam['not_enforced']) {
+    if ($exam !== null && dxMedicareRules($payerClass) && !$denialExpected && !$exam['not_enforced']) {
         if (array_filter($codes, static fn (string $c): bool => dxcSupports($exam, $c, $cpt)) === []) {
             $why[] = 'no code on the Medicare exam list';
         }
@@ -355,12 +355,12 @@ while (($line = fgets($handle)) !== false) {
     }
     $n['checked']++;
     $class = rriPayerClass($f['paycode']);
-    if (!str_starts_with($class, 'medicare') && isset($remits['mcr|' . substr($f['key'], 0, 8) . '|' . $f['dos'] . '|' . $f['cpt']])) {
+    if (!dxMedicareRules($class) && isset($remits['mcr|' . substr($f['key'], 0, 8) . '|' . $f['dos'] . '|' . $f['cpt']])) {
         $class = 'medicare';
         $n['medicare by its remit']++;
     }
     $exam = $exams[$f['cpt']] ?? null;
-    if (str_starts_with($class, 'medicare')) {
+    if (dxMedicareRules($class)) {
         $n['medicare class']++;
         if ($exam !== null) {
             $n['medicare class on an exam list']++;
