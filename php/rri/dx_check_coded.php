@@ -13,9 +13,10 @@
  * left out: their diagnosis only rides along. Every other charge in the dates with a
  * diagnosis is checked, as it is billed:
  *   - Medicare, Railroad Medicare and Medicare Advantage primary (rriPayerClass()): when the
- *     workbook has the CPT, at least one of the charge's codes is on the exam's list (a code
- *     limited to some of the exam's CPT codes counts only for those), and the exam's rules
- *     hold (every code of "requires", one of "requires_one_of");
+ *     workbook has the CPT and the exam is not marked not enforced (Medicare pays without
+ *     its list), at least one of the charge's codes is on the exam's list (a code limited to
+ *     some of the exam's CPT codes counts only for those), and the exam's rules hold (every
+ *     code of "requires", one of "requires_one_of");
  *   - any payer: the first code is not on the cannot-be-primary list;
  *   - Vermont Medicaid primary: the first code is not on the unspecified list;
  *   - with --valid: every code is in the valid-code list.
@@ -183,7 +184,7 @@ function dxcRemitStatus(?array $remits, string $garno, string $dos, string $cpt)
 /**
  * The lists file with the parts dxLoadLists() leaves out: each exam's per-CPT limits and rules.
  *
- * @return array<string, array{name: string, set: array<string, true>, ranges: list<array{string, string}>, only: array<string, list<string>>, requires: list<string>, requires_one_of: list<string>}>
+ * @return array<string, array{name: string, set: array<string, true>, ranges: list<array{string, string}>, only: array<string, list<string>>, requires: list<string>, requires_one_of: list<string>, not_enforced: bool}>
  */
 function dxcExamsByCpt(string $path): array
 {
@@ -214,6 +215,7 @@ function dxcExamsByCpt(string $path): array
             'only' => $only,
             'requires' => $strings($exam['requires'] ?? []),
             'requires_one_of' => $strings($exam['requires_one_of'] ?? []),
+            'not_enforced' => ($exam['not_enforced'] ?? false) === true,
         ];
         foreach ($strings($exam['cpts'] ?? []) as $cpt) {
             $byCpt[$cpt] ??= $entry; // a CPT code belongs to one exam: the first list wins
@@ -269,7 +271,7 @@ function dxcProblems(array $codes, string $cpt, string $payerClass, array $lists
         $why[] = 'first code is unspecified (Medicaid primary)';
     }
     $exam = $exams[$cpt] ?? null;
-    if ($exam !== null && str_starts_with($payerClass, 'medicare') && !$denialExpected) {
+    if ($exam !== null && str_starts_with($payerClass, 'medicare') && !$denialExpected && !$exam['not_enforced']) {
         if (array_filter($codes, static fn (string $c): bool => dxcSupports($exam, $c, $cpt)) === []) {
             $why[] = 'no code on the Medicare exam list';
         }
@@ -362,7 +364,8 @@ while (($line = fgets($handle)) !== false) {
         $n['medicare class']++;
         if ($exam !== null) {
             $n['medicare class on an exam list']++;
-            $byExam[$exam['name']]['checked'] = ($byExam[$exam['name']]['checked'] ?? 0) + 1;
+            $label = $exam['name'] . ($exam['not_enforced'] ? ' (not enforced)' : '');
+            $byExam[$label]['checked'] = ($byExam[$label]['checked'] ?? 0) + 1;
         }
     }
     if ($remits !== null) {
@@ -432,7 +435,7 @@ if ($remits !== null) {
 $out[] = '';
 $out[] = 'Medicare-class charges on an exam list: checked / no code on the list';
 foreach ($byExam as $name => $c) {
-    $out[] = sprintf('  %-16s %6d / %d', $name, $c['checked'] ?? 0, $c['failed'] ?? 0);
+    $out[] = sprintf('  %-30s %6d / %d', $name, $c['checked'] ?? 0, $c['failed'] ?? 0);
 }
 $out[] = '';
 $out[] = 'no code on the Medicare exam list, by CPT and codes (most first)' . ($remits === null ? ':' : ', [what the remits say]:');

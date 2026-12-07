@@ -845,7 +845,7 @@ function dxCodeProblems(array $codes, array $cpts, string $payerClass, ?array $v
     }
     $exam = dxExamFor($lists, $cpts);
     if (
-        $exam !== null && str_starts_with($payerClass, 'medicare')
+        $exam !== null && str_starts_with($payerClass, 'medicare') && ($exam['not_enforced'] ?? false) !== true
         && array_filter($codes, static fn (string $c): bool => dxSupports($exam, $c)) === []
     ) {
         $why[] = 'no code on the Medicare exam list';
