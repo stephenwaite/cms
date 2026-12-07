@@ -5,7 +5,8 @@
  * the workbook check would have stopped, had the codes a coder typed in xxx003c gone through
  * it. Reads no reports and sends nothing; runs on the billing server, where the unload is.
  *   php dx_check_coded.php UNLOAD --lists gifford-dx-lists.json [--layout charcur|charfile]
- *           [--from YYYYMMDD --to YYYYMMDD] [--valid icd10_valid.txt] [--remits A,B] [--out NAME]
+ *           [--from YYYYMMDD --to YYYYMMDD] [--valid icd10_valid.txt] [--remits A,B]
+ *           [--medicare-remits C] [--out NAME]
  * UNLOAD is a `vutil -unl -t` unload of charcur (the default) or, with --layout charfile, of
  * the day's charfile before it is billed (rri-dx-check, from RRI-254). Without --from and
  * --to every record is taken. Quality-data G-code lines (measure 364/405 and the like) are
@@ -27,6 +28,12 @@
  * service and CPT: paid (the sum of the remit lines, takebacks included), taken back (paid
  * once, then recouped to nothing), denied (remit lines that never paid, with their
  * adjustment reason codes) or no remit.
+ * --medicare-remits takes the unload of caredetl, Medicare's own 835 detail: it is read as one
+ * of the remit files, and a charge it has a line for counts as Medicare's for the exam list
+ * whatever its paycode says now. charcur's paycode is the payer billed now, not the primary:
+ * once the primary pays, posting (rrr005, ster005) moves the charge to the secondary, or to
+ * 001 when nothing is left to bill, so a paid Medicare charge carries its supplement's code.
+ * charfile, before it bills, still has the primary's.
  * It writes, in the current directory (--out names the files, default rri-dx-check-<time>):
  *   NAME.detail.csv    one line per charge that fails (PATIENT DATA: record key, visit, date)
  *   NAME.summary.txt   counts by exam, CPT, reason and code: codes only, the file to copy out
@@ -83,12 +90,14 @@ function dxcAmount(string $zoned): float
  * What came back on the remits, by account, date of service and CPT.
  *
  * @param list<string> $paths
+ * @param list<string> $medicarePaths Medicare's own 835 detail (caredetl): its lines also mark the charge as Medicare's
  * @return array<string, array{lines: int, paid: float, ever: bool, carcs: array<string, true>, last: string}>
  */
-function dxcLoadRemits(array $paths): array
+function dxcLoadRemits(array $paths, array $medicarePaths = []): array
 {
     $remits = [];
-    foreach ($paths as $path) {
+    foreach ([...$paths, ...$medicarePaths] as $i => $path) {
+        $medicare = $i >= count($paths);
         $handle = fopen($path, 'r');
         if ($handle === false) {
             dxFail("cannot read $path");
@@ -120,6 +129,9 @@ function dxcLoadRemits(array $paths): array
                 }
             }
             $remits[$key] = $r;
+            if ($medicare) {
+                $remits['mcr|' . $key] = ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
+            }
             $remits['day|' . trim($f['garno']) . '|' . $f['dos']] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
             $remits['cpt|' . trim($f['garno']) . '|' . trim($f['cpt'])] ??= ['lines' => 0, 'paid' => 0.0, 'ever' => false, 'carcs' => [], 'last' => ''];
         }
@@ -285,7 +297,8 @@ foreach (['from', 'to'] as $name) {
 $lists = dxLoadLists($options['lists']);
 $exams = dxcExamsByCpt($options['lists']);
 $valid = isset($options['valid']) ? rriLoadValid($options['valid']) : null;
-$remits = isset($options['remits']) ? dxcLoadRemits(array_values(array_filter(explode(',', $options['remits'])))) : null;
+$split = static fn (string $o): array => array_values(array_filter(explode(',', $options[$o] ?? '')));
+$remits = isset($options['remits']) || isset($options['medicare-remits']) ? dxcLoadRemits($split('remits'), $split('medicare-remits')) : null;
 
 $handle = fopen($positional[0], 'r');
 if ($handle === false) {
@@ -299,7 +312,7 @@ if ($detail === false) {
 chmod($base . '.detail.csv', 0600);
 fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments'], ',', '"', '');
 
-$n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GZ (denial expected)' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
+$n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GZ (denial expected)' => 0, 'medicare by its remit' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];
 $byReason = [];
 $byExam = [];
 $byCptCode = [];
@@ -333,6 +346,10 @@ while (($line = fgets($handle)) !== false) {
     }
     $n['checked']++;
     $class = rriPayerClass($f['paycode']);
+    if (!str_starts_with($class, 'medicare') && isset($remits['mcr|' . substr($f['key'], 0, 8) . '|' . $f['dos'] . '|' . $f['cpt']])) {
+        $class = 'medicare';
+        $n['medicare by its remit']++;
+    }
     $exam = $exams[$f['cpt']] ?? null;
     if (str_starts_with($class, 'medicare')) {
         $n['medicare class']++;
