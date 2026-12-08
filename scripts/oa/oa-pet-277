@@ -8,7 +8,9 @@ exec 2>> "$SIDW/log277"
 set -x
 : > "$OUT"
 
-while read -r site; do
+# the list is read on fd 3: npi277oe pauses for enter (BAD CODE1 etc.)
+# and on stdin would eat the start of the next site line
+while read -r site <&3; do
   [ -z "$site" ] && continue
   (
     if ! cd "$SIDW" || ! cd "$site"; then
@@ -30,6 +32,6 @@ while read -r site; do
     fi
     rm -f fileout1oe fileout2oe oaout3oe
   )
-done < "$SIDW/qual277oe"
+done 3< "$SIDW/qual277oe"
 
 date
