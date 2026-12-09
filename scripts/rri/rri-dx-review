@@ -10,11 +10,10 @@ export S35=garfile
 export S40=/home/sidw/icd10file
 export S45=procfile
 export S50=filedxa003
-export S55=/home/sidw/allowfile
 export S70="$HOME/W2$tid$USER";
 
 $RUNCBL /home/sidw/dxa003.acu
 
-unset S30 S35 S40 S45 S50 S55 S70
+unset S30 S35 S40 S45 S50 S70
 
 exit

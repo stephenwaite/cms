@@ -16,8 +16,7 @@
       *    C        change them: one or two codes keyed, checked
       *             against the ICD10 file as xxx003c checks (C).
       *             at either DIAG? prompt, F searches the ICD10
-      *             file by title or code and S lists the codes
-      *             allowed for the exam, as at xxx003c's DIAG?
+      *             file by title or code, as at xxx003c's DIAG?
       *    U       uncode it: the diagnosis is cleared and the
       *             charge comes up in xxx003c like any other (U).
       *             it is not coded from the report again
@@ -60,11 +59,6 @@
            SELECT OPTIONAL OUTFILE ASSIGN TO "S50"
                ORGANIZATION IS LINE SEQUENTIAL.
 
-           SELECT OPTIONAL ALLOWFILE ASSIGN TO "S55"
-               ORGANIZATION IS INDEXED
-               ACCESS MODE IS DYNAMIC
-               RECORD KEY IS ALW-KEY.
-
            SELECT FILEOUT2 ASSIGN TO "S70"
                ORGANIZATION LINE SEQUENTIAL.
 
@@ -94,13 +88,6 @@
        FD  OUTFILE.
        01  OUTFILE01         PIC X(132).
 
-       FD  ALLOWFILE.
-       01  ALLOWFILE01.
-           02 ALW-KEY.
-               03 ALW-PROC   PIC X(7).
-               03 ALW-DIAG   PIC X(7).
-           02 ALW-FLAG       PIC X.
-
        FD  FILEOUT2.
        01  FILEOUT201        PIC X(40).
 
@@ -125,7 +112,7 @@
        01  NEF6              PIC ZZZZZ9.
        01  NEF6B             PIC ZZZZZ9.
        01  WS-STATE          PIC X(40).
-      *    F and S at a DIAG? prompt: the codes listed, 20 at a time
+      *    F at a DIAG? prompt: the codes listed, 20 at a time
        01  SRCH-KEY          PIC X(61).
        01  LIST-CNT          PIC 99.
        01  LIST-END          PIC 9.
@@ -133,7 +120,6 @@
        01  ALF-2             PIC XX.
        01  RIGHT-2           PIC XX JUST RIGHT.
        01  NUM-2             PIC 99.
-       01  ALF6              PIC X(6).
        01  TAGTAB01.
            02 TAGTAB         PIC X(7) OCCURS 20 TIMES.
        01  LOWERS            PIC X(26)
@@ -148,7 +134,7 @@
 
       *----------------------------------------------------------------
        P0.
-           OPEN INPUT DIAGFILE PROCFILE GARFILE ALLOWFILE
+           OPEN INPUT DIAGFILE PROCFILE GARFILE
            OPEN EXTEND OUTFILE
            OPEN INPUT CHARNEW
            OPEN OUTPUT FILEOUT2.
@@ -302,7 +288,7 @@
       *----------------------------------------------------------------
       *  C: the code or two codes that belong on the charge
        P3.
-           DISPLAY " DIAG? (F search, S allowed list, X no change)"
+           DISPLAY " DIAG? (F search, X no change)"
            MOVE SPACE TO IN-DX
            ACCEPT IN-DX
            INSPECT IN-DX CONVERTING LOWERS TO UPPERS
@@ -319,12 +305,6 @@
                    GO TO P3
                END-IF
            END-IF
-           IF IN-DX = "S"
-               PERFORM DX-ALLOW THRU DX-ALLOW-EXIT
-               IF IN-DX = SPACE
-                   GO TO P3
-               END-IF
-           END-IF
            PERFORM DX-LOOK THRU DX-LOOK-EXIT
            IF DX-OK = 0
                DISPLAY IN-DX " " DX-TITLE
@@ -334,8 +314,7 @@
            MOVE IN-DX TO NEW-DX1.
 
        P3-2.
-           DISPLAY " 2nd diag? the code, F search, S allowed list,"
-                   " or <Enter> for none"
+           DISPLAY " 2nd diag? the code, F search, or <Enter> for none"
            MOVE SPACE TO IN-DX
            ACCEPT IN-DX
            INSPECT IN-DX CONVERTING LOWERS TO UPPERS
@@ -345,12 +324,6 @@
            END-IF
            IF IN-DX = "F"
                PERFORM DX-SEARCH THRU DX-SEARCH-EXIT
-               IF IN-DX = SPACE
-                   GO TO P3-2
-               END-IF
-           END-IF
-           IF IN-DX = "S"
-               PERFORM DX-ALLOW THRU DX-ALLOW-EXIT
                IF IN-DX = SPACE
                    GO TO P3-2
                END-IF
@@ -372,8 +345,7 @@
       *----------------------------------------------------------------
        DX-HELP.
            DISPLAY " type the code, or"
-           DISPLAY " F = search the ICD10 file by title or by code"
-           DISPLAY " S = the codes allowed for this exam".
+           DISPLAY " F = search the ICD10 file by title or by code".
 
       *----------------------------------------------------------------
       *  DX-SEARCH: F at a DIAG? prompt, as xxx003c's F. the ICD10
@@ -459,93 +431,6 @@
            GO TO DX-SEARCH-KEY.
 
        DX-SEARCH-EXIT.
-           EXIT.
-
-      *----------------------------------------------------------------
-      *  DX-ALLOW: S at a DIAG? prompt, as xxx003c's S. the codes in
-      *  the allow file for the exam (CD-PROC1), POLICY beside the
-      *  ones the policy names. the code picked is left in IN-DX;
-      *  IN-DX is space when none is.
-       DX-ALLOW.
-           MOVE SPACE TO IN-DX
-           MOVE 0 TO LIST-END
-           MOVE CD-PROC1 TO ALW-PROC
-           MOVE SPACE TO ALW-DIAG
-           START ALLOWFILE KEY NOT < ALW-KEY
-             INVALID
-               DISPLAY "NO DIAGS YET"
-               GO TO DX-ALLOW-EXIT
-           END-START
-           MOVE 0 TO LIST-CNT.
-
-       DX-ALLOW-NEXT.
-           READ ALLOWFILE NEXT
-             AT END
-               GO TO DX-ALLOW-END
-           END-READ
-           IF ALW-PROC NOT = CD-PROC1
-               GO TO DX-ALLOW-END
-           END-IF
-           IF ALW-DIAG(6:2) = "??"
-               GO TO DX-ALLOW-NEXT
-           END-IF
-           MOVE ALW-DIAG TO DIAG-KEY
-           READ DIAGFILE
-             INVALID
-               GO TO DX-ALLOW-NEXT
-           END-READ
-           IF DIAG-TITLE(1:1) = "?"
-               GO TO DX-ALLOW-NEXT
-           END-IF
-           MOVE SPACE TO ALF6
-           IF ALW-FLAG = "1"
-               MOVE "POLICY" TO ALF6
-           END-IF
-           ADD 1 TO LIST-CNT
-           MOVE LIST-CNT TO NEF2
-           DISPLAY NEF2 " " ALW-DIAG " " ALF6 " " DIAG-TITLE
-           MOVE ALW-DIAG TO TAGTAB(LIST-CNT)
-           IF LIST-CNT < 20
-               GO TO DX-ALLOW-NEXT
-           END-IF
-           GO TO DX-ALLOW-PICK.
-
-       DX-ALLOW-END.
-           MOVE 1 TO LIST-END
-           IF LIST-CNT = 0
-               DISPLAY "NO DIAGS YET"
-               GO TO DX-ALLOW-EXIT
-           END-IF
-           DISPLAY "END OF THE LIST".
-
-       DX-ALLOW-PICK.
-           DISPLAY "SELECT FROM THE LIST"
-           MOVE SPACE TO ANS
-           ACCEPT ANS
-           INSPECT ANS CONVERTING LOWERS TO UPPERS
-           IF ANS = "?"
-               DISPLAY "PICK A NUMBER FROM THE LIST"
-               DISPLAY "X TO QUIT, ENTER TO CONTINUE LISTING"
-               GO TO DX-ALLOW-PICK
-           END-IF
-           IF ANS = "X"
-               GO TO DX-ALLOW-EXIT
-           END-IF
-           IF ANS = SPACE
-               IF LIST-END = 1
-                   GO TO DX-ALLOW
-               END-IF
-               MOVE 0 TO LIST-CNT
-               GO TO DX-ALLOW-NEXT
-           END-IF
-           PERFORM PICK-NUM
-           IF NUM-2 > 0
-               MOVE TAGTAB(NUM-2) TO IN-DX
-               GO TO DX-ALLOW-EXIT
-           END-IF
-           GO TO DX-ALLOW-PICK.
-
-       DX-ALLOW-EXIT.
            EXIT.
 
       *----------------------------------------------------------------
@@ -670,6 +555,5 @@
            DISPLAY "changed " NEF6
            MOVE UNC-CNT TO NEF6
            DISPLAY "uncoded " NEF6
-           CLOSE CHARNEW PROCFILE GARFILE DIAGFILE OUTFILE FILEOUT2
-                 ALLOWFILE.
+           CLOSE CHARNEW PROCFILE GARFILE DIAGFILE OUTFILE FILEOUT2.
            STOP RUN.
