@@ -436,6 +436,23 @@
        01  SC-NAME PIC X(35).
        01  SC-REL PIC XX.
        01  SC-DOB PIC X(10).
+       01  SC-NX PIC 9.
+      *    THE GUARANTOR RRMC SENDS (## COL 145) WHEN IT IS NOT THE
+      *    PATIENT, AS LAST;FIRST, AND THE SLOTS SUB-CHECK FLAGGED THAT
+      *    TAKE IT AS THE SUBSCRIBER. X-SLOT IS THE SLOT IN X-IP ETC.
+       01  GS-NAME PIC X(24).
+       01  GS-OTHER PIC 9.
+       01  SC-GAR-TABLE.
+           02 SC-GAR PIC 9 OCCURS 4 TIMES.
+       01  X-SLOT PIC 9 VALUE 1.
+       01  NM-IN PIC X(35).
+       01  NM-WORK PIC X(35).
+       01  NM-REST PIC X(35).
+       01  NM-L PIC X(35).
+       01  NM-F PIC X(35).
+       01  NM-X PIC 99.
+       01  PAT-L PIC X(35).
+       01  PAT-F PIC X(35).
        01  GARRELATE PIC X.
        01  POLTEST.
            02 POLTEST1.
@@ -913,6 +930,7 @@
            MOVE R1-RELATE1 TO X-RELATE
            MOVE R1-GENDER11 TO X-GENDER
            MOVE 1 TO PLANNUM
+           MOVE 1 TO X-SLOT
            PERFORM SEL-PRINS THRU SEL-PRINS-EXIT
            
            IF R1-IP1 = "00433" OR "00698" OR "00699" OR "00830"
@@ -958,6 +976,7 @@
            MOVE R1-SUBNAME22 TO X-SUBNAME
            MOVE R1-RELATE2 TO X-RELATE
            MOVE R1-GENDER22 TO X-GENDER
+           MOVE 2 TO X-SLOT
 
            PERFORM SEL-PRINS THRU SEL-PRINS-EXIT
 
@@ -974,6 +993,7 @@
            MOVE R2-SUBNAME33 TO X-SUBNAME
            MOVE R2-RELATE3 TO X-RELATE
            MOVE R2-GENDER33 TO X-GENDER
+           MOVE 3 TO X-SLOT
 
            PERFORM SEL-PRINS THRU SEL-PRINS-EXIT
 
@@ -990,6 +1010,7 @@
            MOVE R2-SUBNAME44 TO X-SUBNAME
            MOVE R2-RELATE4 TO X-RELATE
            MOVE R1-GENDER22 TO X-GENDER
+           MOVE 4 TO X-SLOT
 
            PERFORM SEL-PRINS THRU SEL-PRINS-EXIT
            
@@ -1027,6 +1048,7 @@
            MOVE R2-GENDER44 TO X-GENDER
            MOVE R2-RELATE4 TO X-RELATE.
            
+           MOVE PLANNUM TO X-SLOT
            PERFORM SEL-SEINS THRU SEL-SEINS-EXIT.
            
            IF X-IP = "00698   " OR "00699   "
@@ -1082,6 +1104,10 @@
            IF X-SUBNAME = "SELF" OR "UNK" OR SPACE OR "X" OR "XX"
                OR "UNKNOWN"
                MOVE A-GARNAME TO A-PRNAME
+               IF SC-GAR(X-SLOT) = 1
+                   MOVE GS-NAME TO A-PRNAME
+                   PERFORM SUB-GAR-NOTE
+               END-IF
                GO TO SEL-1
            END-IF   
 
@@ -1115,8 +1141,12 @@
            IF NOT (X-GENDER = "F" OR "M")
                DISPLAY X-SUBNAME  " GENDER F OR M"
                
-               IF X-SUBNAME = SPACE
+               IF GS-OTHER = 1 AND A-PRNAME = GS-NAME
+                   DISPLAY "SUBSCRIBER IS THE GUARANTOR " GS-NAME
+               ELSE
+                 IF X-SUBNAME = SPACE
                    DISPLAY A-GARNAME
+                 END-IF
                END-IF
                
                ACCEPT X-GENDER
@@ -1185,6 +1215,10 @@
            IF X-SUBNAME = "SELF" OR "UNK" OR SPACE OR "X" OR "XX"
              OR "UNKNOWN"
              MOVE A-GARNAME TO A-SENAME
+             IF SC-GAR(X-SLOT) = 1
+               MOVE GS-NAME TO A-SENAME
+               PERFORM SUB-GAR-NOTE
+             END-IF
              GO TO SEL-2.
 
            MOVE SPACE TO A-SENAME LNAME FNAME
@@ -1205,8 +1239,12 @@
 
            IF NOT (X-GENDER = "F" OR "M")
              DISPLAY X-SUBNAME " GENDER F OR M"
-             IF X-SUBNAME = SPACE
-               DISPLAY A-GARNAME
+             IF GS-OTHER = 1 AND A-SENAME = GS-NAME
+               DISPLAY "SUBSCRIBER IS THE GUARANTOR " GS-NAME
+             ELSE
+               IF X-SUBNAME = SPACE
+                 DISPLAY A-GARNAME
+               END-IF
              END-IF
              ACCEPT X-GENDER 
            END-IF
@@ -1271,6 +1309,8 @@
       *    SUBSCRIBER DOB STILL SHOW IT, SO FLAG THOSE FOR SOMEONE TO
       *    GET THE SUBSCRIBER'S NAME.
        SUB-CHECK.
+           PERFORM SUB-GAR THRU SUB-GAR-EXIT
+
            MOVE "1" TO SC-N
            MOVE R1-IP1 TO SC-IP
            MOVE R1-SUBNAME11 TO SC-NAME
@@ -1326,6 +1366,13 @@
              END-IF
            END-IF
 
+      *    THE GUARANTOR IS SOMEONE ELSE: SEL-PRINS OR SEL-SEINS TAKES
+      *    IT AS THIS SLOT'S SUBSCRIBER
+           IF GS-OTHER = 1
+               MOVE SC-N TO SC-NX
+               MOVE 1 TO SC-GAR(SC-NX)
+           END-IF
+
            MOVE SPACE TO SUBCHK01
            MOVE R2-MEDREC TO SC-MEDREC
            STRING "RRMC INS" SC-N " " SC-IP
@@ -1342,6 +1389,105 @@
            WRITE ERRFILE01.
 
        SUB-CHECK-1-EXIT.
+           EXIT.
+
+      *    RRMC SENDS A GUARANTOR ON THE ## RECORD, COL 145, LAST,FIRST.
+      *    WHEN IT IS NOT THE PATIENT, KEEP IT AS LAST;FIRST THE WAY
+      *    SEL-PRINS WRITES A NAMED SUBSCRIBER, FOR THE SLOTS SUB-CHECK
+      *    FLAGS. NAMES ARE COMPARED ON LAST NAME AND THE FIRST WORD OF
+      *    THE FIRST NAME.
+       SUB-GAR.
+           MOVE 0 TO GS-OTHER SC-GAR(1) SC-GAR(2) SC-GAR(3) SC-GAR(4)
+           MOVE SPACE TO GS-NAME
+
+           IF R1-GARNAME = SPACE
+               GO TO SUB-GAR-EXIT
+           END-IF
+
+           MOVE R1-PATNAME TO NM-IN
+           PERFORM NM-SPLIT THRU NM-SPLIT-EXIT
+           MOVE NM-L TO PAT-L
+           MOVE NM-F TO PAT-F
+           MOVE R1-GARNAME TO NM-IN
+           PERFORM NM-SPLIT THRU NM-SPLIT-EXIT
+
+           IF NM-L = PAT-L AND NM-F = PAT-F
+               GO TO SUB-GAR-EXIT
+           END-IF
+
+           MOVE SPACE TO LNAME FNAME
+           UNSTRING R1-GARNAME DELIMITED BY ", " OR ","
+               INTO LNAME FNAME
+
+           IF FNAME = SPACE
+               MOVE SPACE TO LNAME FNAME
+               UNSTRING R1-GARNAME DELIMITED BY " " INTO FNAME LNAME
+           END-IF
+
+           STRING LNAME ";" FNAME DELIMITED BY "  " INTO GS-NAME
+           MOVE 1 TO GS-OTHER.
+
+       SUB-GAR-EXIT.
+           EXIT.
+
+      *    THE GUARANTOR WAS TAKEN AS THE SUBSCRIBER OF THE SLOT IN
+      *    X-SLOT: SAY SO ON THE ACCOUNT (RRR257) AND IN THE ERROR LIST
+       SUB-GAR-NOTE.
+           MOVE SPACE TO SUBCHK01
+           MOVE R2-MEDREC TO SC-MEDREC
+           STRING "RRMC INS" X-SLOT " " X-IP(1:5)
+               " SUB NAME TAKEN FROM GUARANTOR, VERIFY: " GS-NAME
+               DELIMITED BY SIZE INTO SC-CMNT
+           WRITE SUBCHK01
+
+           MOVE SPACE TO ERRFILE01
+           STRING A-GARNAME DELIMITED BY "  "
+               " MEDREC # " R2-MEDREC " " SC-CMNT
+               DELIMITED BY SIZE INTO ERRFILE01
+           DISPLAY ERRFILE01
+           WRITE ERRFILE01.
+
+      *    LAST NAME AND THE FIRST WORD OF THE FIRST NAME, UPPER CASE.
+      *    LAST,FIRST OR LAST, FIRST; WITH NO COMMA IT IS FIRST LAST
+       NM-SPLIT.
+           MOVE SPACE TO NM-L NM-F NM-REST NM-WORK
+
+           IF NM-IN = SPACE
+               GO TO NM-SPLIT-EXIT
+           END-IF
+
+           INSPECT NM-IN CONVERTING "abcdefghijklmnopqrstuvwxyz"
+               TO "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+           MOVE 1 TO NM-X.
+
+       NM-SPLIT-1.
+           IF NM-IN(NM-X:1) = SPACE
+               ADD 1 TO NM-X
+               GO TO NM-SPLIT-1
+           END-IF
+
+           MOVE NM-IN(NM-X:) TO NM-WORK
+           UNSTRING NM-WORK DELIMITED BY "," INTO NM-L NM-REST
+
+           IF NM-REST = SPACE
+               MOVE SPACE TO NM-L
+               UNSTRING NM-WORK DELIMITED BY ALL " " INTO NM-F NM-L
+               GO TO NM-SPLIT-EXIT
+           END-IF
+
+           MOVE 1 TO NM-X.
+
+       NM-SPLIT-2.
+           IF NM-REST(NM-X:1) = SPACE
+               ADD 1 TO NM-X
+               GO TO NM-SPLIT-2
+           END-IF
+
+           MOVE NM-REST(NM-X:) TO NM-WORK
+           UNSTRING NM-WORK DELIMITED BY " " INTO NM-F.
+
+       NM-SPLIT-EXIT.
            EXIT.
 
        REPLACE-2.
