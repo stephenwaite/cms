@@ -12,9 +12,6 @@
            LINE SEQUENTIAL.
            SELECT FILEIN ASSIGN TO "S35" ORGANIZATION
            LINE SEQUENTIAL.
-           SELECT GARFILE ASSIGN TO "S40"     ORGANIZATION IS INDEXED
-           ACCESS IS DYNAMIC        RECORD KEY IS G-GARNO
-           LOCK MODE MANUAL.
            SELECT FILEOUT1 ASSIGN TO "S45" ORGANIZATION
            LINE SEQUENTIAL.
            SELECT CSCFILE ASSIGN TO "S50" ORGANIZATION INDEXED
@@ -23,10 +20,6 @@
            SELECT CSCCFILE ASSIGN TO "S55" ORGANIZATION INDEXED
            ACCESS DYNAMIC RECORD KEY IS CSCC-KEY
            LOCK MODE MANUAL.
-           SELECT CHARCUR ASSIGN TO "S60" ORGANIZATION IS INDEXED
-           ACCESS IS DYNAMIC  RECORD KEY IS CHARCUR-KEY
-           ALTERNATE RECORD KEY IS CC-PAYCODE WITH DUPLICATES
-           LOCK MODE MANUAL.
            SELECT FILEOUT2 ASSIGN TO "S70" ORGANIZATION
            LINE SEQUENTIAL.
            SELECT FILEOUT3 ASSIGN TO "S75" ORGANIZATION
@@ -34,50 +27,6 @@
 
        DATA DIVISION.
        FILE SECTION.
-       FD  CHARCUR
-      *    BLOCK CONTAINS 3 RECORDS
-           DATA RECORD IS CHARCUR01.
-       01  CHARCUR01.
-           02 CHARCUR-KEY.
-             03 CC-KEY8 PIC X(8).
-             03 CC-KEY3 PIC XXX.
-           02 CC-PATID PIC X(8).
-           02 CC-CLAIM PIC X(6).
-           02 CC-SERVICE PIC X.
-           02 CC-DIAG PIC X(7).
-           02 CC-PROC PIC X(7).
-           02 CC-MOD2 PIC XX.
-           02 CC-MOD3 PIC XX.
-           02 CC-MOD4 PIC XX.
-           02 CC-AMOUNT PIC S9(4)V99.
-           02 CC-DOCR PIC X(3).
-           02 CC-DOCP PIC X(2).
-           02 CC-PAYCODE PIC XXX.
-           02 CC-STUD PIC X.
-           02 CC-WORK PIC XX.
-           02 CC-DAT1 PIC X(8).
-           02 CC-RESULT PIC X.
-           02 CC-ACT PIC X.
-           02 CC-SORCREF PIC X.
-           02 CC-COLLT PIC X.
-           02 CC-AUTH PIC X.
-           02 CC-PAPER PIC X.
-           02 CC-PLACE PIC X.
-           02 CC-EPSDT PIC X.
-           02 CC-DATE-T PIC X(8).
-           02 CC-DATE-A PIC X(8).
-           02 CC-DATE-P PIC X(8).
-           02 CC-REC-STAT PIC X.
-           02 CC-DX2 PIC X(7).
-           02 CC-DX3 PIC X(7).
-           02 CC-ACC-TYPE PIC X.
-           02 CC-DATE-M PIC X(8).
-           02 CC-ASSIGN PIC X.
-           02 CC-NEIC-ASSIGN PIC X.
-           02 CC-DX4 PIC X(7).
-           02 CC-DX5 PIC X(7).
-           02 CC-DX6 PIC X(7).
-           02 CC-FUTURE PIC X(6).
        FD  CSCCFILE.
        01  CSCCFILE01.
            02 CSCC-KEY PIC XXX.
@@ -102,56 +51,6 @@
              03 F1 PIC XXX.
              03 F2 PIC X(4).
            02 F3 PIC X(153).
-       FD GARFILE.
-       01 G-MASTER.
-           02 G-GARNO.
-             03 ID1 PIC XXX.
-             03 ID2 PIC XXX.
-             03 ID3 PIC XX.
-           02 G-GARNAME PIC X(24).
-           02 G-BILLADD PIC X(22).
-           02 G-STREET PIC X(22).
-           02 G-CITY PIC X(18).
-           02 G-STATE PIC X(2).
-           02 G-ZIP PIC X(9).
-           02 G-COLLT PIC X.
-           02 G-PHONE PIC X(10).
-           02 G-SEX PIC X.
-           02 G-RELATE PIC X.
-           02 G-MSTAT PIC X.
-           02 G-DOB PIC X(8).
-           02 G-DUNNING PIC X.
-           02 G-ACCTSTAT PIC X.
-           02 G-PR-MPLR PIC X(4).
-           02 G-PRINS PIC XXX.
-           02 G-PR-ASSIGN PIC X.
-           02 G-TRINSIND PIC X.
-           02 G-TRINS PIC XXX.
-           02 G-PR-GROUP PIC X(10).
-           02 G-PRIPOL0.
-             03 G-PRIPOL PIC X(9).
-             03 G-PR-SUFX PIC XXX.
-             03 G-PR-FILLER PIC X(4).
-           02 G-PRNAME PIC X(24).
-           02 G-PR-RELATE PIC X.
-           02 G-SE-MPLR PIC X(4).
-           02 G-SEINS PIC XXX.
-           02 G-SE-ASSIGN PIC X.
-           02 G-SE-OFFICE PIC X(4).
-           02 G-SE-GROUP PIC X(10).
-           02 G-SECPOL0. 
-              03 G-SECPOL PIC X(9).
-              03 G-SE-FILLER PIC X(7).
-           02 G-SENAME PIC X(24).
-           02 G-SE-RELATE PIC X.
-           02 G-INSPEND PIC S9(5)V99.
-           02 G-LASTBILL PIC X(8).
-           02 G-ASSIGNM PIC X.
-           02 G-PRIVATE PIC X.
-           02 G-BILLCYCLE PIC X.
-           02 G-DELETE PIC X.
-           02 G-FILLER PIC XXX.
-
        WORKING-STORAGE SECTION.
        01  DTP01.
            02 DTP-0 PIC XXX.
@@ -203,6 +102,13 @@
            05 T-MM  PIC 99.
            05 T-DD  PIC 99.
        01  PROV-1 PIC X(10).
+      *    OEONLY=1 in the environment: report openemr claims only
+      *    (pid-encounter), where npir277 reports the cobol ones
+       01  OE-ONLY PIC X.
+      *    the name column stays blank, as it always was: garfile
+      *    was opened but never read (rri's has another layout)
+       01  NO-GARNAME PIC X(24) VALUE SPACE.
+       01  DASH-CNT PIC 99.
        01  PROV-2 PIC X(10).
        01  PROV-FED PIC X(9).
        01  PROV-LEG PIC X(6).
@@ -242,9 +148,10 @@
            02 dtp-tab pic x(120) occurs 4000 times.
        PROCEDURE DIVISION.
        0005-START.
-           OPEN INPUT FILEIN CSCFILE CSCCFILE GARFILE
-           CHARCUR PARMFILE.
+           OPEN INPUT FILEIN CSCFILE CSCCFILE PARMFILE.
            OPEN OUTPUT FILEOUT1 FILEOUT2 FILEOUT3.
+           MOVE SPACE TO OE-ONLY
+           ACCEPT OE-ONLY FROM ENVIRONMENT "OEONLY".
 
            READ PARMFILE AT END GO TO P99.
            write fileout301 from parmfile01 after page.
@@ -272,7 +179,7 @@
            MOVE SPACE TO FILEIN01
            READ FILEIN AT END GO TO P99.
            if filein01(1:3) NOT = "STC"
-            DISPLAY G-GARNO " " F1 " RECORD SHOULD HAVE BEEN STC"
+            DISPLAY TRN-2 " " F1 " RECORD SHOULD HAVE BEEN STC"
             DISPLAY "FIX FILE BEFORE RUNNING AGAIN"
             ACCEPT OMITTED   
             GO TO P99.
@@ -315,6 +222,13 @@
 
            IF STC-3 NOT = "U " GO TO XX1-EXIT.
 
+           IF OE-ONLY = "1"
+             MOVE 0 TO DASH-CNT
+             INSPECT TRN-2 TALLYING DASH-CNT FOR ALL "-"
+             IF DASH-CNT = 0 GO TO XX1-EXIT
+             END-IF
+           END-IF.
+
            IF CODE1 = "A3" AND CODE2 = "21 "
              UNSTRING STC-10 DELIMiTED BY ":" INTO CODE1 CODE2 CODE3
            end-if    
@@ -325,7 +239,6 @@
            
            PERFORM CODE-X.
            PERFORM XX6.
-           PERFORM XX2-1 THRU XX5.
 
        XX1-EXIT.
            EXIT.
@@ -338,7 +251,7 @@
            MOVE SPACE TO FILEIN01
            READ FILEIN AT END GO TO P99.
            IF F1 NOT = "STC"
-            DISPLAY G-GARNO " " F1 " RECORD SHOULD HAVE BEEN STC"
+            DISPLAY TRN-2 " " F1 " RECORD SHOULD HAVE BEEN STC"
             DISPLAY "FIX FILE BEFORE RUNNING AGAIN"
             ACCEPT OMITTED
             GO TO P99.
@@ -356,27 +269,13 @@
            IF F1 = "HL*" GO TO P000.
            IF F1 = "SVC" GO TO XX7.
            GO TO XX8.
-       XX2-1.
-           MOVE G-GARNO TO CC-KEY8
-           MOVE SPACE TO CC-KEY3
-           START CHARCUR KEY NOT < CHARCUR-KEY INVALID GO TO XX5.
-       XX2.
-           READ CHARCUR NEXT AT END GO TO XX5.
-           IF CC-KEY8 NOT = G-GARNO GO TO XX5.
-           IF CC-PAYCODE NOT = "003" GO TO XX2.
-           IF CC-DATE-T NOT = DTP-3 GO TO XX2.
-
-           WRITE FILEOUT101 FROM CHARCUR01
-           GO TO XX2.
-       XX5.
-           EXIT.
        XX6.
            MOVE SPACE TO FILEOUT301
            MOVE DTP-3 TO TEST-DATE
            MOVE CORR TEST-DATE TO DISPLAY-DATE
            STRING
            CSCC-KEY " " CSC-KEY " " NM1-NAMEL " " TRN-2(1:12)
-           " " G-GARNAME  " " DISPLAY-DATE
+           " " NO-GARNAME " " DISPLAY-DATE
             DELIMITED BY SIZE INTO FILEOUT301
            WRITE FILEOUT301
            
@@ -416,6 +315,6 @@
            END-READ.
 
        P99.
-           CLOSE CSCFILE CSCCFILE GARFILE CHARCUR
+           CLOSE CSCFILE CSCCFILE
                  FILEOUT1 FILEOUT2 FILEOUT3
            STOP RUN.

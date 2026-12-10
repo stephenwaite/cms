@@ -8,7 +8,9 @@ exec 2>> "$SIDW/log277"
 set -x
 : > "$OUT"
 
-while read -r site; do
+# the list is read on fd 3: npi277oe pauses for enter (BAD CODE1 etc.)
+# and on stdin would eat the start of the next site line
+while read -r site <&3; do
   [ -z "$site" ] && continue
   (
     if ! cd "$SIDW" || ! cd "$site"; then
@@ -16,6 +18,11 @@ while read -r site; do
       exit 0
     fi
     echo "$PWD"
+    # rri: npir277 (care-277, iedi-277) reports its cobol claims;
+    # npi277oe only the openemr ones (site 2400), so none show twice
+    OEONLY=
+    [ "$PWD" = /home/rri ] && OEONLY=1
+    export OEONLY
     S30=parm139; S35=$SIDW/carein276; S40=garfile; S45=fileout1oe; S50=$SIDW/cscfile
     S55=$SIDW/csccfile; S60=charcur; S70=fileout2oe; S75=fileout3oe
     export S30 S35 S40 S45 S50 S55 S60 S70 S75
@@ -25,6 +32,6 @@ while read -r site; do
     fi
     rm -f fileout1oe fileout2oe fileout3oe
   )
-done < "$SIDW/qual277oe"
+done 3< "$SIDW/qual277oe"
 
 date

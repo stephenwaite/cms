@@ -1,0 +1,37 @@
+#!/bin/bash
+# oa-pet-277: npi277oe on /home/sidw/oain276 (office ally) for each openemr site listed
+# in /home/sidw/qual277oe; rejections are collected in /home/sidw/oaout3oe
+SIDW=/home/sidw
+OUT=$SIDW/oaout3oe
+
+exec 2>> "$SIDW/log277"
+set -x
+: > "$OUT"
+
+# the list is read on fd 3: npi277oe pauses for enter (BAD CODE1 etc.)
+# and on stdin would eat the start of the next site line
+while read -r site <&3; do
+  [ -z "$site" ] && continue
+  (
+    if ! cd "$SIDW" || ! cd "$site"; then
+      echo "SITE $site MISSING - 277s NOT CHECKED" >> "$OUT"
+      exit 0
+    fi
+    echo "$PWD"
+    # rri: npir277 (care-277, iedi-277, /home/rri/oa-277) reports its cobol claims;
+    # npi277oe only the openemr ones (site 2400), so none show twice
+    OEONLY=
+    [ "$PWD" = /home/rri ] && OEONLY=1
+    export OEONLY
+    S30=parm139; S35=$SIDW/oain276; S40=garfile; S45=fileout1oe; S50=$SIDW/cscfile
+    S55=$SIDW/csccfile; S60=charcur; S70=fileout2oe; S75=oaout3oe
+    export S30 S35 S40 S45 S50 S55 S60 S70 S75
+    $RUNCBL "$SIDW/npi277oe.acu"
+    if [ "$(wc -l < oaout3oe)" -gt 1 ]; then
+      cat oaout3oe >> "$OUT"
+    fi
+    rm -f fileout1oe fileout2oe oaout3oe
+  )
+done 3< "$SIDW/qual277oe"
+
+date
