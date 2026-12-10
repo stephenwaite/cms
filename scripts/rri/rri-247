@@ -43,4 +43,10 @@ else
     rm -f "$review"
 fi
 
+# the lists above are not the end of the load: garfile is not touched here,
+# new patients get their garno in rri-250
+echo
+echo "relate codes done, the accounts above are loaded in actfile."
+echo "next: rri-250 (new patients are not in garfile until it runs)"
+
 exit
