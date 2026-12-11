@@ -133,7 +133,12 @@ function rriDxWhyCoder(array $suggested, string $cpt, string $paycode, ?array $v
  * confidence), then the others the model was also sure of, high confidence, at most two in all
  * (charnew keeps CD-DIAG and CD-DX2). A medium or low second code is left off the claim
  * (Stephen, 2026-12-07: a low R91.8 behind a high R06.02 on a 71045); the saved answer keeps
- * it. Chosen before the checks, so they check what posts.
+ * it. A symptom (R00-R69) is left off as well when the first code is a diagnosis, any code
+ * but an R or a Z one: the finding answers the symptom the study was ordered for, and the
+ * coders took the symptom off in the review (2026-12-11: R10.11 behind K76.0; ICD-10-CM
+ * outpatient guideline IV.K). An abnormal-finding code (R70-R99) still follows a diagnosis,
+ * and a symptom still follows another R code or a screening code. Chosen before the checks,
+ * so they check what posts.
  *
  * @param list<array{string, string}> $codes [code, confidence], in the model's order
  * @return list<array{string, string}>
@@ -141,7 +146,11 @@ function rriDxWhyCoder(array $suggested, string $cpt, string $paycode, ?array $v
 function rriDxPosting(array $codes): array
 {
     $posting = array_slice($codes, 0, 1);
+    $diagnosisFirst = $posting !== [] && preg_match('/^[A-QS-Y]/', $posting[0][0]) === 1;
     foreach (array_slice($codes, 1) as $code) {
+        if ($diagnosisFirst && preg_match('/^R[0-6]\d/', $code[0]) === 1) {
+            continue;
+        }
         if (count($posting) < 2 && $code[1] === 'high') {
             $posting[] = $code;
         }
