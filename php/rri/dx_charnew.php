@@ -23,7 +23,8 @@
  * No names, numbers or dates are sent. A charge is written out when it has exactly one
  * report, the first code is high confidence and the codes pass the checks of the coders'
  * workbook (--lists; --valid adds the valid-code list). It is written with the first code and
- * a second only when that one is high confidence too (rriDxPosting()). Any other charge is left out and
+ * a second only when that one is high confidence too and is not a symptom behind a diagnosis
+ * (rriDxPosting()). Any other charge is left out and
  * stays with the coder in xxx003c; one with no report yet, or whose request failed, is tried
  * again by the next run.
  *
