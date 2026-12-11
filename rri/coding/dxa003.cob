@@ -208,6 +208,7 @@
                    " " CD-PAYCODE " " CD-PLACE
                    " " G-DOB(5:2) "-" G-DOB(7:2) "-" G-DOB(1:4)
                    " " G-ACCT " " CD-NAME
+           DISPLAY "GARNO " CD-KEY8
            DISPLAY PROC-TITLE
            IF CD-DAT1 NOT = "00000000"
                DISPLAY "accident!"
