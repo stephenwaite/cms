@@ -111,6 +111,11 @@
        01  UNC-CNT           PIC 9(6) VALUE 0.
        01  NEF6              PIC ZZZZZ9.
        01  NEF6B             PIC ZZZZZ9.
+      *    how far along: the charge shown, of how many this run shows
+       01  SEEN-CNT          PIC 9(6) VALUE 0.
+       01  TOT-CNT           PIC 9(6) VALUE 0.
+       01  NEF4              PIC ZZZ9.
+       01  NEF4B             PIC ZZZ9.
        01  WS-STATE          PIC X(40).
       *    F at a DIAG? prompt: the codes listed, 20 at a time
        01  SRCH-KEY          PIC X(61).
@@ -162,7 +167,11 @@
                GO TO P99
            END-IF
            DISPLAY "0 = the ones to review, 1 = all of them"
-           ACCEPT ALF1.
+           ACCEPT ALF1
+           MOVE WAIT-CNT TO TOT-CNT
+           IF ALF1 = "1"
+               ADD DONE-CNT TO TOT-CNT
+           END-IF.
 
       *----------------------------------------------------------------
       *  the next charge after HOLD-KEY. the file is positioned
@@ -184,7 +193,8 @@
            END-IF
            IF ALF1 NOT = "1" AND CD-AUTO(1:1) NOT = "A"
                GO TO P1
-           END-IF.
+           END-IF
+           ADD 1 TO SEEN-CNT.
 
       *----------------------------------------------------------------
        P2.
@@ -208,7 +218,9 @@
                    " " CD-PAYCODE " " CD-PLACE
                    " " G-DOB(5:2) "-" G-DOB(7:2) "-" G-DOB(1:4)
                    " " G-ACCT " " CD-NAME
-           DISPLAY "GARNO " CD-KEY8
+           MOVE SEEN-CNT TO NEF4
+           MOVE TOT-CNT TO NEF4B
+           DISPLAY "GARNO " CD-KEY8 "    " NEF4 " of " NEF4B
            DISPLAY PROC-TITLE
            IF CD-DAT1 NOT = "00000000"
                DISPLAY "accident!"
