@@ -9,6 +9,13 @@ if [ -e /home/rri/dx-autocode.on ]; then
         if [ "$waiting" -gt 0 ]; then
             echo "$waiting charges coded from the reports to review first (Enter keeps, C changes, U uncodes)"
             /home/stee/src/cms/scripts/rri/rri-dx-review
+            # END in the review used to drop straight into xxx003c's "0 = start new" question
+            read -r -p "Go on to the regular coding now? Enter = yes, n = stop here: " goon
+            if [ "$goon" = n ] || [ "$goon" = N ]; then
+                rm -rf "$tmpdx"
+                cp charnew charnew-"$(date +%m%d%y-%H%M)"
+                exit
+            fi
         fi
     fi
     rm -rf "$tmpdx"
