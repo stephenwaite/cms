@@ -485,7 +485,7 @@ function dxWriteOutputs(string $runPath, ?string $validPath, ?string $listsPath,
     }
 
     $summary = dxSummarize($rows, $usage, $meta, $valid, $lists);
-    $detail = dxOpenPrivate($base . '.detail.csv', 'w');
+    $detail = dxOpenWrite($base . '.detail.csv', 'w');
     fputcsv($detail, ['accession', 'file_lines', 'cpt', 'location', 'pos', 'payer', 'report_status', 'gifford_dx',
         'suggested_dx', 'class', 'outcome', 'workbook_flags', 'suggestions', 'asked_again', 'first_answer_dx', 'coder_step'], ',', '"', '');
     foreach ($rows as $r) {
@@ -696,7 +696,7 @@ function dxRun(string $file, array $options): void
         foreach ($usable as $i => $a) {
             $meta['accessions'][$ids[$i]] = array_intersect_key($a, array_flip($kept));
         }
-        $handle = dxOpenPrivate($runPath, 'w');
+        $handle = dxOpenWrite($runPath, 'w');
         fwrite($handle, json_encode($meta, JSON_THROW_ON_ERROR));
         fclose($handle);
     }

@@ -209,7 +209,7 @@ function dxrWriteOutputs(string $base, array $charges, array $decided, array $le
             'payer' => rriPayerClass($c['paycode']),
         ];
     }
-    $detail = dxOpenPrivate($base . '.detail.csv', 'w');
+    $detail = dxOpenWrite($base . '.detail.csv', 'w');
     fputcsv($detail, ['charge', 'dos', 'cpt', 'paycode', 'coder_dx', 'suggested', 'decision', 'why', 'against_coder'], ',', '"', '');
     foreach ($rows as $r) {
         fputcsv($detail, [
