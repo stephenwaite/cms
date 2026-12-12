@@ -1,8 +1,8 @@
 <?php
 
 /**
- * What the scripts that ask the quality measure questions share: arguments, the private
- * files, sending the requests with retries and saving each answer as it arrives.
+ * What the scripts that ask the quality measure questions share: arguments, the files
+ * they write, sending the requests with retries and saving each answer as it arrives.
  * measure_compare.php (Gifford's charge file) and measure_compare_rri.php (charcur) use it.
  */
 
@@ -60,22 +60,14 @@ function measArgs(array $argv, array $flags): array
 }
 
 /**
- * A file only its owner and group can read (0660): the run, results, detail and saved
- * suggestion files hold patient data. Group read/write is the coding group's (rri) default,
- * so whichever coder runs the load can read and add to measure-suggested.jsonl. The mode is
- * set only on a file this user creates or owns; chmod on someone else's file would fail.
+ * Open a run, results, detail or saved suggestion file for writing, or stop. The file takes
+ * the umask of whoever runs it (0002 on whiterocks: the rri group can read and write it), so
+ * whichever coder runs the load can read and add to measure-suggested.jsonl.
  *
  * @return resource
  */
-function measOpenPrivate(string $path, string $mode)
+function measOpenWrite(string $path, string $mode)
 {
-    $created = !file_exists($path);
-    if ($created) {
-        touch($path);
-    }
-    if ($created || (function_exists('posix_geteuid') && fileowner($path) === posix_geteuid())) {
-        chmod($path, 0660);
-    }
     $handle = fopen($path, $mode);
     if ($handle === false) {
         measFail("cannot write $path");
@@ -186,7 +178,7 @@ function measSendAll(array $requests, array $measures, array $ids, string $resul
         'base_uri' => getenv('ANTHROPIC_BASE_URL') ?: 'https://api.anthropic.com',
         'http_errors' => false, 'timeout' => 600, 'connect_timeout' => 10,
     ]);
-    $results = measOpenPrivate($resultsPath, 'a');
+    $results = measOpenWrite($resultsPath, 'a');
     $record = static function (string $id, array $result) use ($results): void {
         fwrite($results, json_encode($result + ['id' => $id], JSON_THROW_ON_ERROR) . "\n");
         fflush($results);

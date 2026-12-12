@@ -36,7 +36,6 @@ for f in "$FORM" "$FILL" "$PY" "$SIDW/vaccnrecon.acu" "$SIDW/erar301.acu" "$RRI/
   [ -e "$f" ] || { echo "vaccn-recon: missing $f" >&2; exit 1; }
 done
 
-umask 077
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
@@ -82,5 +81,4 @@ if [ $# -gt 0 ]; then NAME="$NAME-$(IFS=-; echo "$*")"; fi
 OUT="$OUTDIR/$NAME-recon-$(date +%Y%m%d).pdf"
 
 "$PY" "$FILL" "$TMP/recon.txt" "$FORM" "$OUT" --attach "$TMP/remit.txt" $FORCE || exit 1
-chmod 600 "$OUT"
 echo "packet:   $OUT"

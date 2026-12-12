@@ -240,7 +240,7 @@ function rriWriteOutputs(string $runPath): void
         }
     }
 
-    $detail = measOpenPrivate($base . '.detail.csv', 'w');
+    $detail = measOpenWrite($base . '.detail.csv', 'w');
     fputcsv($detail, ['charge', 'dos', 'cpt', 'paycode', 'age', 'dx', 'measure', 'coder_keyed', 'coder', 'model_answer', 'model',
         'agree', 'confidence', 'evidence', 'rationale'], ',', '"', '');
     foreach ($rows as $row) {
@@ -485,7 +485,7 @@ function rriRun(string $charcur, string $garfile, array $options): void
             'selection' => $selection === [] ? 'every charge that carries a measure' : implode('; ', $selection),
             'charges' => array_combine($ids, $charges),
         ];
-        $handle = measOpenPrivate($runPath, 'w');
+        $handle = measOpenWrite($runPath, 'w');
         fwrite($handle, json_encode($meta, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         fclose($handle);
     }

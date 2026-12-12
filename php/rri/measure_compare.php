@@ -102,7 +102,7 @@ function measWriteOutputs(string $runPath): void
         $studies[$standing === count($a['measures']) ? 'all' : ($standing === 0 ? 'none' : 'some')]++;
     }
 
-    $detail = measOpenPrivate($base . '.detail.csv', 'w');
+    $detail = measOpenWrite($base . '.detail.csv', 'w');
     fputcsv($detail, ['accession', 'file_lines', 'cpt', 'location', 'payer', 'age', 'gifford_dx', 'measure', 'answer', 'code',
         'model_answer', 'confidence', 'coder_step', 'evidence', 'rationale'], ',', '"', '');
     foreach ($rows as $row) {
@@ -259,7 +259,7 @@ function measRun(string $file, array $options): void
         foreach ($usable as $i => $a) {
             $meta['accessions'][$ids[$i]] = array_intersect_key($a, array_flip($kept));
         }
-        $handle = measOpenPrivate($runPath, 'w');
+        $handle = measOpenWrite($runPath, 'w');
         fwrite($handle, json_encode($meta, JSON_THROW_ON_ERROR));
         fclose($handle);
     }

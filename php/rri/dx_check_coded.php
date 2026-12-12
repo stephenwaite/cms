@@ -318,7 +318,6 @@ $detail = fopen($base . '.detail.csv', 'x');
 if ($detail === false) {
     dxFail("cannot write $base.detail.csv (it may exist already)");
 }
-chmod($base . '.detail.csv', 0600);
 fputcsv($detail, ['key', 'visit', 'dos', 'cpt', 'paycode', 'payer class', 'exam', 'codes', 'problems', 'remit', 'paid', 'adjustments', 'remit modifiers'], ',', '"', '');
 
 $n = ['records' => 0, 'in the dates' => 0, 'quality G-code line' => 0, 'no diagnosis' => 0, 'checked' => 0, 'GA/GY/GZ (denial expected)' => 0, 'medicare by its remit' => 0, 'medicare class' => 0, 'medicare class on an exam list' => 0, 'fail' => 0];

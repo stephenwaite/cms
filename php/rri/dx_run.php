@@ -1,7 +1,7 @@
 <?php
 
 /**
- * What the scripts that ask for diagnoses from a report share: arguments, the private files,
+ * What the scripts that ask for diagnoses from a report share: arguments, the files they write,
  * sending the requests with retries and saving each answer as it arrives. dx_compare.php
  * (Gifford's charge file), dx_charnew.php and dx_compare_rri.php (Rutland's charges) use it.
  */
@@ -79,16 +79,15 @@ function dxLoadResults(string $path): array
 }
 
 /**
- * A file only its owner can read: the run, results and detail files hold patient data.
+ * Open a run, results or detail file for writing, or stop. The file takes the umask of
+ * whoever runs it (0002 on whiterocks: the rri group can read and write it), like the other
+ * tracking files of the load. It used to be made 0600, which kept the next coder, and the
+ * next run under another login, out of it.
  *
  * @return resource
  */
-function dxOpenPrivate(string $path, string $mode)
+function dxOpenWrite(string $path, string $mode)
 {
-    if (!file_exists($path)) {
-        touch($path);
-    }
-    chmod($path, 0600);
     $handle = fopen($path, $mode);
     if ($handle === false) {
         dxFail("cannot write $path");
@@ -193,7 +192,7 @@ function dxSendAll(array $requests, array $second, array $todo, string $resultsP
         'base_uri' => getenv('ANTHROPIC_BASE_URL') ?: 'https://api.anthropic.com',
         'http_errors' => false, 'timeout' => 600, 'connect_timeout' => 10,
     ]);
-    $results = dxOpenPrivate($resultsPath, 'a');
+    $results = dxOpenWrite($resultsPath, 'a');
     $record = static function (string $id, array $result) use ($results): void {
         fwrite($results, json_encode($result + ['id' => $id], JSON_THROW_ON_ERROR) . "\n");
         fflush($results);
