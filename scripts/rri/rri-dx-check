@@ -32,7 +32,11 @@ vutil -unl -t "$file" "$tmp/flat" > /dev/null 2>&1 || skip "could not unload $fi
 fails=$(($(wc -l < "$tmp/check.detail.csv") - 1))
 if [ "$fails" -gt 0 ]; then
     out=filedxcheck-$(date +%m%d%y-%H%M%S)
-    cp "$tmp/check.detail.csv" "$out"
+    # not cp: the checker keeps its detail file to its owner (0600) and cp
+    # would carry that over. written new, the kept file takes the umask of
+    # whoever runs the load, like the other tracking files, so the next coder
+    # (or stee) can open it
+    cat "$tmp/check.detail.csv" > "$out"
     echo
     echo "dx check: $fails charge(s) fail the workbook lists, fix them before the claims go out"
     li "$out"
