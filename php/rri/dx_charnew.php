@@ -123,7 +123,7 @@ foreach ($charges as $i => $c) {
         $reasons[$why] = ($reasons[$why] ?? 0) + 1;
     }
     if ($d['asked'] && $d['decision'] !== 'failed') {
-        $keep ??= measOpenPrivate($savedPath, 'a');
+        $keep ??= measOpenWrite($savedPath, 'a');
         fwrite($keep, json_encode([
             'charge' => rriChargeId($c), 'asked' => date('Y-m-d H:i:s'), 'key' => $c['key'], 'acct' => $c['acct'],
             'visit' => $c['visit'], 'dos' => $c['dos'], 'cpt' => $c['cpt'], 'paycode' => $c['paycode'],

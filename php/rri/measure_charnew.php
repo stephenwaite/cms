@@ -155,7 +155,7 @@ foreach ($charges as $i => $c) {
             continue;
         }
         $answers = $r['answers'];
-        $keep ??= measOpenPrivate($savedPath, 'a');
+        $keep ??= measOpenWrite($savedPath, 'a');
         fwrite($keep, json_encode([
             'charge' => $chargeId($c), 'asked' => date('Y-m-d H:i:s'), 'key' => $c['key'], 'acct' => $c['acct'],
             'visit' => $c['visit'], 'dos' => $c['dos'], 'cpt' => $c['cpt'], 'paycode' => $c['paycode'],
