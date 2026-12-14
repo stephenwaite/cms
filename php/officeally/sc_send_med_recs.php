@@ -3,6 +3,11 @@
  * Office Ally Service Center attachment uploader.
  *   php sc_send_med_recs.php [wcompin]          # dry run: show each match, send nothing
  *   php sc_send_med_recs.php --send [wcompin]   # upload
+ *   --again   also send to a claim that already has an attachment
+ *
+ * A row fails, and nothing is sent for it, when its PDF is not a PDF, is
+ * older than PDF_MAX_AGE_HOURS (a file left from an earlier batch), or its
+ * claim already has an attachment (unless --again).
  *
  * Reads the same wcompin rows as send_med_recs.php (which stays for the
  * classic API): PCN = first 8 bytes of the charcur key, PDF =
@@ -17,14 +22,17 @@ use GuzzleHttp\Exception\RequestException;
 
 const PDF_DIR      = '/home/rri/';
 const SC_DAYS_BACK = 90;
+// a PDF older than this is taken as left over from an earlier batch
+const PDF_MAX_AGE_HOURS = 12;
 
 $colorOk   = "\033[32m";
 $colorFail = "\033[31;1m";
 $colorEnd  = "\033[0m";
 
 $args = array_slice($argv, 1);
-$send = in_array('--send', $args, true);
-$args = array_values(array_diff($args, ['--send']));
+$send  = in_array('--send', $args, true);
+$again = in_array('--again', $args, true);
+$args  = array_values(array_diff($args, ['--send', '--again']));
 $inputFile = $args[0] ?? '/home/rri/wcompin';
 
 $lines = @file($inputFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -106,6 +114,22 @@ foreach ($lines as $row) {
         if (!is_readable($pdfPath)) {
             throw new RuntimeException("Cannot read file: {$pdfPath}");
         }
+        clearstatcache(true, $pdfPath);
+        $pdfSize  = filesize($pdfPath);
+        $pdfMtime = filemtime($pdfPath);
+        $pdfAgeH  = (time() - $pdfMtime) / 3600;
+        $pdfWhen  = date('m-d H:i', $pdfMtime);
+        if ($pdfSize === 0 || file_get_contents($pdfPath, false, null, 0, 5) !== '%PDF-') {
+            throw new RuntimeException(basename($pdfPath) . " is not a PDF ({$pdfSize} bytes)");
+        }
+        if ($pdfAgeH > PDF_MAX_AGE_HOURS) {
+            throw new RuntimeException(basename($pdfPath) . " is from {$pdfWhen}, older than "
+                . PDF_MAX_AGE_HOURS . " hours: left from an earlier batch? Make it again or move it away");
+        }
+        if ($before > 0 && !$again) {
+            throw new RuntimeException("Claim {$claimId} already has {$before} attachment(s); "
+                . "run with --again to send another");
+        }
         if (isset($sent[$claimId])) {
             throw new RuntimeException("Claim {$claimId} already matched by PCN '{$sent[$claimId][0]}' in this run");
         }
@@ -113,7 +137,8 @@ foreach ($lines as $row) {
         if (!$send) {
             $ok++;
             echo "[{$cntr}] {$colorOk}MATCH{$colorEnd} {$pcn} -> claim {$claimId} ({$payer}) "
-               . "form " . sc_field($claim, 'formType') . ", {$before} attachment(s), " . basename($pdfPath) . "\n";
+               . "form " . sc_field($claim, 'formType') . ", {$before} attachment(s), " . basename($pdfPath)
+               . " ({$pdfSize} bytes, {$pdfWhen})\n";
             $sent[$claimId] = [$pcn, $before];
             continue;
         }
