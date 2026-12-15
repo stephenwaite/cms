@@ -200,9 +200,14 @@
            EXIT.
 
        A2.
+      *    a cancel pairs only with a charge on its own date. RRMC
+      *    changes a date of service with a cancel on the old date and
+      *    a new charge, and a new date before the old one used to pair
+      *    here: rri221 deleted the new charge and the old one stayed
+      *    billed. now the cancel is a dangling credit for the old one.
            IF (CHARGE1(Y) = CHARGE1(T))
                AND (CHARGE2(T) = " ") AND (DATE-T(T) NOT = 0)
-               AND (DATE-T(Y) NOT < DATE-T(T))
+               AND (DATE-T(Y) = DATE-T(T))
                MOVE 1 TO FLAG
                MOVE T TO Z
            END-IF.    
