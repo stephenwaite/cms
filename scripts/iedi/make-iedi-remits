@@ -1,41 +1,8 @@
 #!/bin/bash
-var0=$1
-list_dirs=$(cat /home/sidw/qual179)
-
-while read -r dirName; do
-    #echo $dirName
-    cd $dirName
-    S30=/home/sidw/iedi${var0}
-    S35=remitiedi${var0}
-    S40=parm139
-    export S30 S35 S40
-    $RUNCBL /home/sidw/hip5140.acu
-    unset S30 S35 S40
-
-    var2=${dirName##*/}
-#    echo $var2
-    
-    value=( $( wc -c remitiedi${var0} | awk '{print $1}' ) )
-    #echo value is $value
-    #echo var2 is $var2
-        
-    if [[ $value -lt 200 ]] 
-        then 
-            pwd
-            echo "no remits for $var2 so removing remitiedi${var0}"
-            rm remitiedi${var0}
-        else 
-            if [ $var2 = "car" ] || [ $var2 = "svg" ] || [ $var2 = "wjg" ] || [ $var2 = "die" ] || [ $var2 = "mdf" ] || [ $var2 = "mdb" ] 
-                then
-                    #echo var2 is $var2
-                    echo checkout remitiedi$var0 for $var2
-                    #pwd
-            else 
-                #echo concatenating remitnclocal for $var2
-                cat remitiedi$var0 >> remitiedilocal 
-                #pwd
-            fi
-        fi
-    echo "finished"
-done <<< "$list_dirs"
-exit
+# make-iedi-remits: split a day's iedi 835s out to each practice.
+#
+#   make-iedi-remits MMDDYY     e.g. make-iedi-remits 122126
+#
+# make-oa-remits on /home/sidw/iediMMDDYY (the copy iedi-0 saves after
+# the joe step), writing remitiediMMDDYY in each folder in qual179.
+SRC=iedi exec "${SIDW:-/home/sidw}/make-oa-remits" "$@"
