@@ -1,41 +1,94 @@
 #!/bin/bash
-var0=$1
-list_dirs=$(cat /home/sidw/qual179)
+# make-oa-remits: split a day's office ally 835s out to each practice.
+#
+#   make-oa-remits MMDDYY       e.g. make-oa-remits 122126
+#
+# reads /home/sidw/oaMMDDYY (the copy oa-0 saves after the joe step).
+# for each folder in /home/sidw/qual179, hip5140 writes the remits paid
+# to an npi on line 2 of that folder's parm139 to remitoaMMDDYY there.
+# a folder with no remits gets no file. a checkout practice keeps its
+# file to post by hand; any other appends it to remitoalocal.
+#
+# a re-run is safe: each append is logged in remitoalocal-log in that
+# folder, and the same remits are not appended twice. a folder whose
+# file for that date changed since it was appended is reported and left
+# alone. at the end the 835s in oaMMDDYY are compared with the ones that
+# went out; any paid to an npi no folder lists are only in oaMMDDYY.
+# exit status is 1 if anything was not done.
 
-while read -r dirName; do
-    #echo $dirName
-    cd $dirName
-    S30=/home/sidw/oa${var0}
-    S35=remitoa${var0}
-    S40=parm139
-    export S30 S35 S40
-    $RUNCBL /home/sidw/hip5140.acu
-    unset S30 S35 S40
+: "${RUNCBL:?RUNCBL is not set}"
+SIDW=${SIDW:-/home/sidw}
+LIST=${LIST:-$SIDW/qual179}
+PROG=${PROG:-$SIDW/hip5140.acu}
+CHECKOUT=" car svg wjg die mdf mdb "
 
-    var2=${dirName##*/}
-#    echo $var2
-    
-    value=( $( wc -c remitoa${var0} | awk '{print $1}' ) )
-    #echo value is $value
-    #echo var2 is $var2
-        
-    if [[ $value -lt 200 ]] 
-        then 
-            pwd
-            echo "no remits for $var2 so removing remitoa${var0}"
-            rm remitoa${var0}
-        else 
-            if [ $var2 = "car" ] || [ $var2 = "svg" ] || [ $var2 = "wjg" ] || [ $var2 = "die" ] || [ $var2 = "mdf" ] || [ $var2 = "mdb" ] 
-                then
-                    #echo var2 is $var2
-                    echo checkout remitoa$var0 for $var2
-                    #pwd
-            else 
-                #echo concatenating remitnclocal for $var2
-                cat remitoa$var0 >> remitoalocal 
-                #pwd
-            fi
-        fi
-    echo "finished"
-done <<< "$list_dirs"
-exit
+DAY=$1
+[[ $DAY =~ ^[0-9]{6}$ ]] || { echo "usage: make-oa-remits MMDDYY" >&2; exit 1; }
+IN=$SIDW/oa$DAY
+[[ -s $IN ]] || { echo "MISSING: $IN - run oa-0 first" >&2; exit 1; }
+[[ -s $LIST ]] || { echo "MISSING: $LIST" >&2; exit 1; }
+
+# 835s (ST segments) in a file, one segment per line or ~ separated
+count_st() {
+    tr '~' '\n' < "$1" | grep -c '^ *ST\*'
+}
+
+RC=0
+TOTAL=$(count_st "$IN")
+SENT=0
+REMIT=remitoa$DAY
+
+while IFS= read -r dir || [[ -n $dir ]]; do
+    dir=${dir%$'\r'}
+    [[ -z ${dir// /} ]] && continue
+    name=${dir##*/}
+    if ! cd "$dir"; then
+        echo "*** $dir: cannot cd there - its remits NOT split ***"
+        RC=1
+        continue
+    fi
+    [[ -s parm139 ]] || { echo "*** $dir: no parm139 - its remits NOT split ***"; RC=1; continue; }
+
+    S30=$IN S35=$REMIT S40=parm139 $RUNCBL "$PROG"
+    status=$?
+    if [[ $status -ne 0 || ! -e $REMIT ]]; then
+        echo "*** $dir: hip5140 failed (status $status) - its remits NOT split ***"
+        RC=1
+        continue
+    fi
+
+    if [[ ! -s $REMIT ]]; then
+        rm -f "$REMIT"
+        echo "$name: no remits"
+        continue
+    fi
+
+    n=$(count_st "$REMIT")
+    SENT=$((SENT + n))
+    if [[ $CHECKOUT == *" $name "* ]]; then
+        echo "$name: $n remits - checkout $dir/$REMIT"
+        continue
+    fi
+
+    sum=$(cksum < "$REMIT")
+    sum=${sum%% *}
+    if grep -q "^$DAY $sum " remitoalocal-log 2>/dev/null; then
+        echo "$name: $n remits already in remitoalocal, not added again"
+    elif grep -q "^$DAY " remitoalocal-log 2>/dev/null; then
+        echo "*** $name: $REMIT differs from the one appended before - NOT added, see $dir/remitoalocal-log ***"
+        RC=1
+    else
+        cat "$REMIT" >> remitoalocal || { echo "*** $name: append failed ***"; RC=1; continue; }
+        echo "$DAY $sum $(stat -c %s "$REMIT") $(date "+%F %T") $(id -un)" >> remitoalocal-log
+        echo "$name: $n remits added to remitoalocal"
+    fi
+done < "$LIST"
+
+echo "835s in $IN: $TOTAL, split out: $SENT"
+if [[ $SENT -lt $TOTAL ]]; then
+    echo "*** $((TOTAL - SENT)) paid to an npi no folder in $LIST lists - only in $IN ***"
+elif [[ $SENT -gt $TOTAL ]]; then
+    echo "*** $((SENT - TOTAL)) more than came in - an npi is in two folders' parm139 ***"
+    RC=1
+fi
+exit $RC
