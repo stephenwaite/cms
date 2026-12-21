@@ -1,0 +1,8 @@
+#!/bin/bash
+# make-iedi-remits: split a day's iedi 835s out to each practice.
+#
+#   make-iedi-remits MMDDYY     e.g. make-iedi-remits 122126
+#
+# make-oa-remits on /home/sidw/iediMMDDYY (the copy iedi-0 saves after
+# the joe step), writing remitiediMMDDYY in each folder in qual179.
+SRC=iedi exec "${SIDW:-/home/sidw}/make-oa-remits" "$@"
