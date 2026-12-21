@@ -21,7 +21,7 @@
            02.
              03 FI-1 PIC XXX.
              03 FI-2 PIC X(4).
-           02 FI-3 PIC X(113).
+           02 FI-3 PIC X(253).
 
        FD  FILEOUT.
        01  FILEOUT01 PIC X.
@@ -36,9 +36,9 @@
        01  REF-2 PIC XX.
        01  REF-3 PIC X(6).
        01  SAVE-TAB01.
-           02 SAVE-TAB PIC X(150) OCCURS 20 TIMES.
+           02 SAVE-TAB PIC X(260) OCCURS 40 TIMES.
        01  TEST-TAB01.
-           02 TEST-TAB PIC X OCCURS 185 TIMES.
+           02 TEST-TAB PIC X OCCURS 261 TIMES.
        01  REMIT-TAB01.
            02 REMIT-TAB PIC X OCCURS 106 TIMES.
        01  PROV-1 PIC X(10).
@@ -49,6 +49,10 @@
        01  IN-NPI PIC X(10).
        01  IN-FEDID PIC X(9).
        01  IN-LEG PIC X(6).
+       01  PEREF01.
+           02 PEREF-0 PIC XXX.
+           02 PEREF-1 PIC XX.
+           02 PEREF-2 PIC X(30).
        01  N101.
            02 N1-0 PIC XX.
            02 N1-1 PIC XX.
@@ -120,26 +124,54 @@
        
        P1-2.
            perform p-read.
-           
+           IF FI-1 = "SE*" GO TO P0.
+           PERFORM SAVE-LINE.
+           IF X = 0 GO TO P0.
+
            IF FILEIN01(1:6) NOT = "N1*PE*"
-             ADD 1 TO X
-             MOVE FILEIN01 TO SAVE-TAB(X)
              GO TO P1-2
            END-IF
 
-           MOVE SPACE TO N101
+      * keep the transaction when the payee npi is on parm line 2 or
+      * its tax id (n1*pe ...*fi or the ref*tj after it) is on line 3:
+      * payers pay rri to a radiologist's own npi, or by tax id with
+      * no npi or a 9999999999 one. the payee loop runs to the first
+      * lx or clp, as in iedidetl.
+           MOVE SPACE TO N101 IN-NPI IN-FEDID
            UNSTRING FILEIN01 DELIMITED BY "*" INTO
            N1-0 N1-1 N1-2 N1-3 N1-4
-           
-           IF NOT ((N1-4 = PROV-1) OR (N1-4 = PROV-2)) GO TO P0.
-           
-      *     ADD 1 TO X
-      *     MOVE FILEIN01 TO SAVE-TAB(X).
+           IF N1-3 = "XX" MOVE N1-4 TO IN-NPI.
+           IF N1-3 = "FI" MOVE N1-4 TO IN-FEDID.
+
+       P1-3.
+           perform p-read.
+           IF FI-1 = "LX*" OR "CLP" OR "SE*" GO TO P1-4.
+           IF FI-1 = "REF"
+             MOVE SPACE TO PEREF01
+             UNSTRING FILEIN01 DELIMITED BY "*" INTO
+             PEREF-0 PEREF-1 PEREF-2
+             IF PEREF-1 = "TJ" MOVE PEREF-2 TO IN-FEDID END-IF
+           END-IF
+           PERFORM SAVE-LINE.
+           IF X = 0 GO TO P0.
+           GO TO P1-3.
+
+       P1-4.
+           IF NOT ((IN-NPI NOT = SPACE AND
+                    (IN-NPI = PROV-1 OR IN-NPI = PROV-2))
+                OR (IN-FEDID NOT = SPACE AND IN-FEDID = PROV-FED))
+             GO TO P0
+           END-IF
 
            PERFORM WRITE-THE-TOP
-             VARYING A FROM 1 BY 1 UNTIL A > X 
+             VARYING A FROM 1 BY 1 UNTIL A > X
 
            PERFORM WRITE-THE-BODY.
+
+           IF FI-1 = "SE*"
+             PERFORM WRITE-THE-END
+             GO TO P0
+           END-IF.
 
        P2. 
            perform P-READ
@@ -151,6 +183,18 @@
            PERFORM WRITE-THE-END
            
            GO TO P0.
+
+      * header line for the transaction; one too many for save-tab
+      * drops the transaction with a message (x back to 0)
+       SAVE-LINE.
+           IF X NOT < 40
+             DISPLAY "hip5140: over 40 header lines, "
+               SAVE-TAB(3)(1:30) " skipped"
+             MOVE 0 TO X
+           ELSE
+             ADD 1 TO X
+             MOVE FILEIN01 TO SAVE-TAB(X)
+           END-IF.
 
        WRITE-THE-TOP.
            MOVE SPACE TO TEST-TAB01
@@ -173,7 +217,7 @@
            PERFORM TEST-1.
 
        TEST-1.
-           PERFORM VARYING Y FROM 185 BY -1 UNTIL Y < 1
+           PERFORM VARYING Y FROM 261 BY -1 UNTIL Y < 1
              IF TEST-TAB(Y) NOT = SPACE
                ADD 1 TO Y
                MOVE "~" TO TEST-TAB(Y)
@@ -188,6 +232,7 @@
             STOP RUN.
 
        P-READ.
+           MOVE SPACE TO FILEIN01
            READ FILEIN
              AT END 
       *         DISPLAY "END OR BAD?" 
