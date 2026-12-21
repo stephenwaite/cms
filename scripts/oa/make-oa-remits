@@ -1,0 +1,41 @@
+#!/bin/bash
+var0=$1
+list_dirs=$(cat /home/sidw/qual179)
+
+while read -r dirName; do
+    #echo $dirName
+    cd $dirName
+    S30=/home/sidw/oa${var0}
+    S35=remitoa${var0}
+    S40=parm139
+    export S30 S35 S40
+    $RUNCBL /home/sidw/hip5140.acu
+    unset S30 S35 S40
+
+    var2=${dirName##*/}
+#    echo $var2
+    
+    value=( $( wc -c remitoa${var0} | awk '{print $1}' ) )
+    #echo value is $value
+    #echo var2 is $var2
+        
+    if [[ $value -lt 200 ]] 
+        then 
+            pwd
+            echo "no remits for $var2 so removing remitoa${var0}"
+            rm remitoa${var0}
+        else 
+            if [ $var2 = "car" ] || [ $var2 = "svg" ] || [ $var2 = "wjg" ] || [ $var2 = "die" ] || [ $var2 = "mdf" ] || [ $var2 = "mdb" ] 
+                then
+                    #echo var2 is $var2
+                    echo checkout remitoa$var0 for $var2
+                    #pwd
+            else 
+                #echo concatenating remitnclocal for $var2
+                cat remitoa$var0 >> remitoalocal 
+                #pwd
+            fi
+        fi
+    echo "finished"
+done <<< "$list_dirs"
+exit
