@@ -7,7 +7,7 @@
 # for each folder in /home/sidw/qual179, hip5140 writes the remits paid
 # to an npi on line 2 of that folder's parm139 to remitoaMMDDYY there.
 # make-iedi-remits runs this with SRC=iedi, for iedi-0's iediMMDDYY and
-# remitiediMMDDYY.
+# remitiediMMDDYY. REMITOUT names the output when it isn't remit$SRC.
 # a folder with no remits gets no file. a re-run writes the same files
 # again. at the end the 835s in oaMMDDYY are compared with the ones that
 # went out; any paid to an npi no folder lists are only in oaMMDDYY.
@@ -18,6 +18,7 @@ SIDW=${SIDW:-/home/sidw}
 LIST=${LIST:-$SIDW/qual179}
 PROG=${PROG:-$SIDW/hip5140.acu}
 SRC=${SRC:-oa}
+REMITOUT=${REMITOUT:-remit$SRC}
 
 DAY=$1
 [[ $DAY =~ ^[0-9]{6}$ ]] || { echo "usage: make-$SRC-remits MMDDYY" >&2; exit 1; }
@@ -33,7 +34,7 @@ count_st() {
 RC=0
 TOTAL=$(count_st "$IN")
 SENT=0
-REMIT=remit$SRC$DAY
+REMIT=$REMITOUT$DAY
 
 while IFS= read -r dir || [[ -n $dir ]]; do
     dir=${dir%$'\r'}
