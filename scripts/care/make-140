@@ -1,0 +1,49 @@
+#!/bin/bash
+var0=$1
+list=$(cat /home/sidw/qual140)
+while read -r var1; do 
+  cd "$var1" || echo "couldn't cd to $var1"
+  export S30=/home/sidw/care$var0
+  export S35=remitcr$var0
+  export S40=parm139
+  $RUNCBL /home/sidw/hip5140.acu
+  unset S30 S35 S40
+
+  var2=${var1##*/}
+  FILE=remitcr${var0}
+  if test -f "$FILE"; then
+    value=( $( wc -c "$FILE") )
+  else
+    value=0
+  fi
+
+  if [[ "$value" -lt 200 ]] 
+  then
+    echo "no medicare payments today, sorry $var2"
+    rm remitcr${var0} 
+  else 
+    if [ "$var2" = "eis" ] || [ "$var2" = "wjg" ] || [ "$var2" = "die" ] || [ "$var2" = "deb" ] || [ "$var2" = "mdf" ] || [ "$var2" = "car" ] || [ "$var2" = "mdb" ]
+    then
+      echo remitcr$var0 " created for $var2"
+    else 
+      cat remitcr$var0 >> remitcrlocal 
+      echo "posting medicare $var2"
+      if [ "$var2" = "rri" ]
+      then
+#        echo "hi rri " $var2
+        daily-139 $var0
+      else  
+#        echo "hi everyone else " $var2
+        /home/sidw/daily-139 $var0
+      fi
+      count=( $( cat err139 | wc -l ) )
+      if [[ "$count" -gt 11 ]]
+      then
+        echo
+        echo "*** Checkout err139 for " "$var2"
+        echo
+      fi 
+    fi
+  fi
+done <<< "$list"
+exit
