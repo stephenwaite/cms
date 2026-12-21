@@ -20,7 +20,7 @@
 SIDW=${SIDW:-/home/sidw}
 LIST=${LIST:-$SIDW/qual179}
 PROG=${PROG:-$SIDW/hip5140.acu}
-CHECKOUT=" car svg wjg die mdf mdb "
+CHECKOUT=" car die mdf mdb "
 
 DAY=$1
 [[ $DAY =~ ^[0-9]{6}$ ]] || { echo "usage: make-oa-remits MMDDYY" >&2; exit 1; }
