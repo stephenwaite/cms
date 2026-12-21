@@ -6,13 +6,8 @@
 # reads /home/sidw/oaMMDDYY (the copy oa-0 saves after the joe step).
 # for each folder in /home/sidw/qual179, hip5140 writes the remits paid
 # to an npi on line 2 of that folder's parm139 to remitoaMMDDYY there.
-# a folder with no remits gets no file. a checkout practice keeps its
-# file to post by hand; any other appends it to remitoalocal.
-#
-# a re-run is safe: each append is logged in remitoalocal-log in that
-# folder, and the same remits are not appended twice. a folder whose
-# file for that date changed since it was appended is reported and left
-# alone. at the end the 835s in oaMMDDYY are compared with the ones that
+# a folder with no remits gets no file. a re-run writes the same files
+# again. at the end the 835s in oaMMDDYY are compared with the ones that
 # went out; any paid to an npi no folder lists are only in oaMMDDYY.
 # exit status is 1 if anything was not done.
 
@@ -20,7 +15,6 @@
 SIDW=${SIDW:-/home/sidw}
 LIST=${LIST:-$SIDW/qual179}
 PROG=${PROG:-$SIDW/hip5140.acu}
-CHECKOUT=" car die mdf mdb "
 
 DAY=$1
 [[ $DAY =~ ^[0-9]{6}$ ]] || { echo "usage: make-oa-remits MMDDYY" >&2; exit 1; }
@@ -65,23 +59,7 @@ while IFS= read -r dir || [[ -n $dir ]]; do
 
     n=$(count_st "$REMIT")
     SENT=$((SENT + n))
-    if [[ $CHECKOUT == *" $name "* ]]; then
-        echo "$name: $n remits - checkout $dir/$REMIT"
-        continue
-    fi
-
-    sum=$(cksum < "$REMIT")
-    sum=${sum%% *}
-    if grep -q "^$DAY $sum " remitoalocal-log 2>/dev/null; then
-        echo "$name: $n remits already in remitoalocal, not added again"
-    elif grep -q "^$DAY " remitoalocal-log 2>/dev/null; then
-        echo "*** $name: $REMIT differs from the one appended before - NOT added, see $dir/remitoalocal-log ***"
-        RC=1
-    else
-        cat "$REMIT" >> remitoalocal || { echo "*** $name: append failed ***"; RC=1; continue; }
-        echo "$DAY $sum $(stat -c %s "$REMIT") $(date "+%F %T") $(id -un)" >> remitoalocal-log
-        echo "$name: $n remits added to remitoalocal"
-    fi
+    echo "$name: $n remits in $dir/$REMIT"
 done < "$LIST"
 
 echo "835s in $IN: $TOTAL, split out: $SENT"
