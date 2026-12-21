@@ -10,7 +10,9 @@
 # remitiediMMDDYY. REMITOUT names the output when it isn't remit$SRC.
 # a folder with no remits gets no file. a re-run writes the same files
 # again. at the end the 835s in oaMMDDYY are compared with the ones that
-# went out; any paid to an npi no folder lists are only in oaMMDDYY.
+# went out; any whose payee no folder's parm139 matches (hip5140 checks
+# the npi only, so a payee sent by tax id never matches) are only in
+# oaMMDDYY.
 # exit status is 1 if anything was not done.
 
 : "${RUNCBL:?RUNCBL is not set}"
@@ -68,7 +70,7 @@ done < "$LIST"
 
 echo "835s in $IN: $TOTAL, split out: $SENT"
 if [[ $SENT -lt $TOTAL ]]; then
-    echo "*** $((TOTAL - SENT)) paid to an npi no folder in $LIST lists - only in $IN ***"
+    echo "*** $((TOTAL - SENT)) paid to a payee no folder's parm139 matches (npi only, not tax id) - only in $IN ***"
 elif [[ $SENT -gt $TOTAL ]]; then
     echo "*** $((SENT - TOTAL)) more than came in - an npi is in two folders' parm139 ***"
     RC=1
