@@ -11,6 +11,6 @@ wcomp-803 || { echo "wcomp-803 failed, nothing sent"; exit 1; }
 env -u OA_JWT php "$send" "$@"
 echo
 read -r -p "Send the MATCH rows to Office Ally (FAIL rows are not sent)? y/n " ans
-[ "$ans" = y ] || { echo "nothing sent"; exit 0; }
+[[ "$ans" = [yY] ]] || { echo "nothing sent"; exit 0; }
 
 env -u OA_JWT php "$send" --send "$@"
