@@ -12,6 +12,8 @@
  *     refresh token, which is traded for a new access token on each run, the
  *     way the Service Center page renews its own. Auth0 rotates refresh
  *     tokens, so the new one is written back to the file every time.
+ *     sc_login.php gets the first one. A refresh token copied from the web
+ *     page is usually for its general login, which this API refuses (401).
  */
 
 require_once(__DIR__ . '/../../vendor/autoload.php');
@@ -25,6 +27,14 @@ const SC_ORIGIN   = 'https://sc.officeally.com';
 // claim of its access tokens)
 const SC_AUTH_TOKEN_URL = 'https://auth.officeally.com/oauth/token';
 const SC_AUTH_CLIENT_ID = '9M1PLVJJHSDYW7pu1bQd45xOACrrjeLi';
+
+// What the Service Center page asks for when it calls this API, from its
+// main script (2026-12-24)
+const SC_AUTH_AUTHORIZE_URL = 'https://auth.officeally.com/authorize';
+const SC_AUTH_REDIRECT_URI  = SC_ORIGIN . '/';
+const SC_AUTH_AUDIENCE      = 'rt_clearinghouse_manager';
+const SC_AUTH_SCOPE         = 'openid profile email send:realtime read:transactions send:claim '
+    . 'send:realtime-queue offline_access';
 
 // X12 PWK01 "OZ" (support data for claim), same code as the classic API
 const SC_ATTACH_TYPE_OZ = '164';
@@ -97,7 +107,7 @@ function sc_refresh_access_token(string $file, ?Client $http = null): string
     } catch (\GuzzleHttp\Exception\RequestException $e) {
         $body = $e->getResponse() ? json_decode((string) $e->getResponse()->getBody(), true) : null;
         $why  = is_array($body) ? trim(($body['error'] ?? '') . ': ' . ($body['error_description'] ?? ''), ': ') : $e->getMessage();
-        throw new RuntimeException("Token refresh refused ({$why}). Put a new refresh token in {$file}.");
+        throw new RuntimeException("Token refresh refused ({$why}). Run sc_login.php for a new one.");
     }
 
     $tokens = json_decode((string) $res->getBody(), true);
@@ -107,8 +117,98 @@ function sc_refresh_access_token(string $file, ?Client $http = null): string
     if (!empty($tokens['refresh_token']) && $tokens['refresh_token'] !== $refresh) {
         if (file_put_contents($file, $tokens['refresh_token'] . "\n", LOCK_EX) === false) {
             throw new RuntimeException("Could not save the rotated refresh token to {$file}; "
-                . "the old one no longer works. Put a new refresh token there.");
+                . "the old one no longer works. Run sc_login.php for a new one.");
         }
+    }
+    sc_require_api_token($tokens['access_token']);
+    return $tokens['access_token'];
+}
+
+/**
+ * Refuses an access token that is not for this API. Without an audience Auth0
+ * hands out an encrypted one (5 parts), which the API answers with a bare 401.
+ */
+function sc_require_api_token(string $jwt): void
+{
+    $parts  = explode('.', $jwt);
+    $claims = count($parts) === 3
+        ? json_decode((string) base64_decode(strtr($parts[1], '-_', '+/')), true) : null;
+    if (!in_array(SC_AUTH_AUDIENCE, (array) ($claims['aud'] ?? []), true)) {
+        throw new RuntimeException("Office Ally's token is not for the claims API ("
+            . SC_AUTH_AUDIENCE . "). Run sc_login.php for a new refresh token.");
+    }
+}
+
+function sc_base64url(string $bytes): string
+{
+    return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+}
+
+/**
+ * Login link for a refresh token of the script's own (authorization code
+ * with PKCE, the way the page logs in).
+ */
+function sc_login_url(string $state, string $verifier): string
+{
+    return SC_AUTH_AUTHORIZE_URL . '?' . http_build_query([
+        'client_id'             => SC_AUTH_CLIENT_ID,
+        'response_type'         => 'code',
+        'redirect_uri'          => SC_AUTH_REDIRECT_URI,
+        'audience'              => SC_AUTH_AUDIENCE,
+        'scope'                 => SC_AUTH_SCOPE,
+        'state'                 => $state,
+        'code_challenge'        => sc_base64url(hash('sha256', $verifier, true)),
+        'code_challenge_method' => 'S256',
+    ], '', '&', PHP_QUERY_RFC3986);
+}
+
+/**
+ * The login code in the address Office Ally sent the browser back to.
+ */
+function sc_code_from_redirect(string $url, string $state): string
+{
+    parse_str((string) parse_url(trim($url), PHP_URL_QUERY), $q);
+    if (isset($q['error'])) {
+        throw new RuntimeException("Login refused: {$q['error']}: " . ($q['error_description'] ?? ''));
+    }
+    if (empty($q['code'])) {
+        throw new RuntimeException("No code= in that address");
+    }
+    if (($q['state'] ?? '') !== $state) {
+        throw new RuntimeException("That address is from another login, not this run's link");
+    }
+    return $q['code'];
+}
+
+/**
+ * Trades a login code for tokens and saves the refresh token to $file. The
+ * file is left alone unless the access token is for this API.
+ */
+function sc_login_save(string $code, string $verifier, string $file, ?Client $http = null): string
+{
+    $http ??= new Client(['timeout' => 30]);
+    $res = $http->post(SC_AUTH_TOKEN_URL, [
+        'http_errors' => false,
+        'json' => [
+            'grant_type'    => 'authorization_code',
+            'client_id'     => SC_AUTH_CLIENT_ID,
+            'code'          => $code,
+            'code_verifier' => $verifier,
+            'redirect_uri'  => SC_AUTH_REDIRECT_URI,
+        ],
+        'headers' => ['Origin' => SC_ORIGIN, 'Referer' => SC_ORIGIN . '/'],
+    ]);
+    $tokens = json_decode((string) $res->getBody(), true);
+    if (empty($tokens['access_token'])) {
+        throw new RuntimeException("Login code refused (HTTP " . $res->getStatusCode() . ' '
+            . ($tokens['error'] ?? '') . ': ' . ($tokens['error_description'] ?? '') . ')');
+    }
+    sc_require_api_token($tokens['access_token']);
+    if (empty($tokens['refresh_token'])) {
+        throw new RuntimeException("Login gave no refresh token");
+    }
+    if (file_put_contents($file, $tokens['refresh_token'] . "\n", LOCK_EX) === false) {
+        throw new RuntimeException("Could not save the refresh token to {$file}");
     }
     return $tokens['access_token'];
 }
