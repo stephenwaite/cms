@@ -1,4 +1,4 @@
 #!/bin/bash
 # sc-wl: Office Ally claims without attachments, from the Service Center
 # (oa-wl was the classic system). sc-wl 60 = last 60 days, default 30.
-exec env -u OA_JWT php "$HOME/src/cms/php/officeally/sc_worklist.php" "$@"
+exec env -u OA_JWT php "/home/stee/src/cms/php/officeally/sc_worklist.php" "$@"
