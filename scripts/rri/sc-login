@@ -1,0 +1,4 @@
+#!/bin/bash
+# sc-login: log this user's sc-wl and sc-wc in to the Office Ally Service
+# Center. needed once, and again when they say "Token refresh refused".
+exec env -u OA_JWT php "$HOME/src/cms/php/officeally/sc_login.php"
