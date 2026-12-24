@@ -4,7 +4,7 @@
 # before anything is sent. options go to sc_send_med_recs.php, e.g. --again.
 cd /home/rri || exit 1
 
-send="$HOME/src/cms/php/officeally/sc_send_med_recs.php"
+send="/home/stee/src/cms/php/officeally/sc_send_med_recs.php"
 
 wcomp-803 || { echo "wcomp-803 failed, nothing sent"; exit 1; }
 
