@@ -1,0 +1,16 @@
+#!/bin/bash
+# sc-wc: send the workfile's reports to Office Ally as claim attachments
+# (oa-wc was the classic system). runs wcomp-803, shows each match, and asks
+# before anything is sent. options go to sc_send_med_recs.php, e.g. --again.
+cd /home/rri || exit 1
+
+send="$HOME/src/cms/php/officeally/sc_send_med_recs.php"
+
+wcomp-803 || { echo "wcomp-803 failed, nothing sent"; exit 1; }
+
+env -u OA_JWT php "$send" "$@"
+echo
+read -r -p "Send the MATCH rows to Office Ally (FAIL rows are not sent)? y/n " ans
+[ "$ans" = y ] || { echo "nothing sent"; exit 0; }
+
+env -u OA_JWT php "$send" --send "$@"
