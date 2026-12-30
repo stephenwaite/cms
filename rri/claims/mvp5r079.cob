@@ -1241,7 +1241,7 @@
             PERFORM START-ST
             GO TO START-HIGHER.
 
-           IF FI-DOCP NOT = HOLD-DOCP 
+           IF FI-DOCP NOT = DOC-NUM 
            MOVE FILEIN01 TO HOLD-FILEIN01
            MOVE hold-DOCP TO DOC-NUM
            move "000" to doc-ins
